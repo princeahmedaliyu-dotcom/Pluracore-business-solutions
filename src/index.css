@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-royal-950: #2E1065;
+  --color-royal-900: #3B0764;
+  --color-royal-800: #4C1D95;
+  --color-royal-700: #5B21B6;
+  --color-royal-600: #6D28D9;
+  --color-royal-500: #7C3AED;
+  --color-royal-100: #EDE9FE;
+  --color-royal-50: #F5F3FF;
+  --color-gold-600: #B45309;
+  --color-gold-500: #C9A24B;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color: #18181B;
+    background-color: #FAFAFC;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+/* Subtle custom scrollbars for dashboard workspaces */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D4D4DD;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #A1A1AA;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

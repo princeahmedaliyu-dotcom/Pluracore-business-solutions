@@ -1,0 +1,390 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and portal role record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "country": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["super_admin", "management", "staff", "instructor", "student", "customer"] },
+        "department": { "type": "string", "maxLength": 100 },
+        "selectedCourseId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 40 },
+        "username": { "type": "string", "maxLength": 60 },
+        "studentApproved": { "type": "boolean" },
+        "onboardingNotice": { "type": "string", "maxLength": 400 },
+        "passwordChangeRequired": { "type": "boolean" },
+        "suspended": { "type": "boolean" },
+        "emailVerified": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "fullName", "email", "role", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global editable corporate identity, homepage content, promo videos, social media, and contact settings",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "officialEmail": { "type": "string", "maxLength": 160 },
+        "whatsappNumber": { "type": "string", "maxLength": 30 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "primaryColor": { "type": "string", "maxLength": 20 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "heroHeadline": { "type": "string", "maxLength": 200 },
+        "heroDescription": { "type": "string", "maxLength": 600 },
+        "heroImageUrl": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["companyName", "officialEmail", "whatsappNumber"]
+    },
+    "SitePage": {
+      "title": "SitePage",
+      "description": "CMS-managed public page with editable sections and draft/publish state",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "body": { "type": "string", "maxLength": 12000 },
+        "published": { "type": "boolean" },
+        "showInNav": { "type": "boolean" },
+        "navOrder": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["slug", "title", "published"]
+    },
+    "PaymentAccount": {
+      "title": "PaymentAccount",
+      "description": "Official Pluracore bank payment destination displayed only during authenticated checkout",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string", "maxLength": 80 },
+        "accountName": { "type": "string", "maxLength": 120 },
+        "accountNumber": { "type": "string", "maxLength": 40 },
+        "instructions": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["bankName", "accountName", "accountNumber", "active"]
+    },
+    "DomainExtension": {
+      "title": "DomainExtension",
+      "description": "Supported domain TLD pricing and profit margin configuration",
+      "type": "object",
+      "properties": {
+        "extension": { "type": "string", "maxLength": 24 },
+        "category": { "type": "string", "maxLength": 40 },
+        "registrationPrice": { "type": "number" },
+        "renewalPrice": { "type": "number" },
+        "transferPrice": { "type": "number" },
+        "profitMargin": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "active": { "type": "boolean" },
+        "featured": { "type": "boolean" }
+      },
+      "required": ["extension", "registrationPrice", "renewalPrice", "active"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Business, digital, or educational service offered by Pluracore",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Business Services", "Digital Services", "Educational Services"] },
+        "shortDescription": { "type": "string", "maxLength": 300 },
+        "fullDescription": { "type": "string", "maxLength": 2500 },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "deliveryTime": { "type": "string", "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["title", "category", "price", "published"]
+    },
+    "ProductItem": {
+      "title": "ProductItem",
+      "description": "Downloadable digital product or business kit",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "price": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "fileLabel": { "type": "string", "maxLength": 120 },
+        "downloadUrl": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "published": { "type": "boolean" }
+      },
+      "required": ["title", "category", "price", "published"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order with bank transfer reference, payment proof, and manual verification status",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "paymentReference": { "type": "string", "maxLength": 60 },
+        "selectedBankName": { "type": "string", "maxLength": 80 },
+        "selectedAccountNumber": { "type": "string", "maxLength": 40 },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "status": { "type": "string", "enum": ["awaiting_payment", "pending_verification", "verified", "rejected", "in_progress", "completed"] },
+        "evidenceName": { "type": "string", "maxLength": 200 },
+        "evidenceUrl": { "type": "string", "maxLength": 2000 },
+        "transactionRef": { "type": "string", "maxLength": 120 },
+        "adminNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "paymentReference", "totalAmount", "status", "createdAt"]
+    },
+    "DomainRecord": {
+      "title": "DomainRecord",
+      "description": "Customer domain registration, renewal, or transfer record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "domainName": { "type": "string", "maxLength": 200 },
+        "extension": { "type": "string", "maxLength": 24 },
+        "action": { "type": "string", "enum": ["register", "renew", "transfer"] },
+        "price": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_payment", "pending_registrar", "active", "transfer_pending", "renewal_due"] },
+        "nameservers": { "type": "string", "maxLength": 300 },
+        "cpanelUrl": { "type": "string", "maxLength": 400 },
+        "accessNotes": { "type": "string", "maxLength": 1000 },
+        "revoked": { "type": "boolean" },
+        "registeredAt": { "type": "string" },
+        "expiresAt": { "type": "string" }
+      },
+      "required": ["userId", "domainName", "extension", "status"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Pluracore Digital Academy course with modules, instructor, and textbook metadata",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "level": { "type": "string", "maxLength": 40 },
+        "duration": { "type": "string", "maxLength": 40 },
+        "fee": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "instructorName": { "type": "string", "maxLength": 120 },
+        "textbookPages": { "type": "number" },
+        "customPdfUrl": { "type": "string", "maxLength": 500 },
+        "published": { "type": "boolean" }
+      },
+      "required": ["title", "category", "fee", "published"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Student course enrollment awaiting or granted management approval",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentEmail": { "type": "string", "maxLength": 160 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseTitle": { "type": "string", "maxLength": 140 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending_payment", "pending_approval", "approved", "rejected"] },
+        "feeVerified": { "type": "boolean" },
+        "studentIdCode": { "type": "string", "maxLength": 40 },
+        "studentUsername": { "type": "string", "maxLength": 60 },
+        "idType": { "type": "string", "maxLength": 40 },
+        "idNumber": { "type": "string", "maxLength": 64 },
+        "idVerificationStatus": { "type": "string", "enum": ["not_provided", "pending_manual", "verified"] },
+        "reasonToJoin": { "type": "string", "maxLength": 2000 },
+        "address": { "type": "string", "maxLength": 400 },
+        "nextOfKinAddress": { "type": "string", "maxLength": 400 },
+        "progressPercent": { "type": "number" },
+        "examScore": { "type": "number" },
+        "certificateId": { "type": "string", "maxLength": 128 },
+        "transcriptIssuedAt": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["studentId", "courseId", "status", "createdAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Issued verifiable Pluracore Digital Academy certificate",
+      "type": "object",
+      "properties": {
+        "certificateNumber": { "type": "string", "maxLength": 80 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseTitle": { "type": "string", "maxLength": 140 },
+        "grade": { "type": "string", "maxLength": 40 },
+        "issuedBy": { "type": "string", "maxLength": 120 },
+        "issuedAt": { "type": "string" }
+      },
+      "required": ["certificateNumber", "studentId", "studentName", "courseTitle", "issuedAt"]
+    },
+    "ForumPost": {
+      "title": "ForumPost",
+      "description": "Student community discussion post",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "maxLength": 40 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "maxLength": 4000 },
+        "pinned": { "type": "boolean" },
+        "replyCount": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["authorId", "title", "body", "createdAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Persistent private message between portal users",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 3000 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["senderId", "recipientId", "body", "createdAt"]
+    },
+    "ClassSchedule": {
+      "title": "ClassSchedule",
+      "description": "Live online classroom session using Jitsi, Google Meet, or Zoom",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseTitle": { "type": "string", "maxLength": 140 },
+        "title": { "type": "string", "maxLength": 160 },
+        "instructorName": { "type": "string", "maxLength": 120 },
+        "platform": { "type": "string", "enum": ["Jitsi Meet", "Google Meet", "Zoom"] },
+        "meetingUrl": { "type": "string", "maxLength": 500 },
+        "recordedUrl": { "type": "string", "maxLength": 500 },
+        "scheduledAt": { "type": "string", "maxLength": 60 },
+        "durationMinutes": { "type": "number" }
+      },
+      "required": ["courseId", "title", "platform", "meetingUrl", "scheduledAt"]
+    },
+    "StaffTask": {
+      "title": "StaffTask",
+      "description": "Assigned duty, project task, or service delivery item for staff",
+      "type": "object",
+      "properties": {
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "status": { "type": "string", "enum": ["todo", "in_progress", "submitted", "completed"] },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "reportText": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["title", "status"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer/student enquiry or support ticket routed to official email and management",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 180 },
+        "message": { "type": "string", "maxLength": 3000 },
+        "channel": { "type": "string", "enum": ["direct_email", "whatsapp_widget", "contact_form", "password_reset"] },
+        "recipientEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["open", "in_review", "resolved"] },
+        "response": { "type": "string", "maxLength": 2000 },
+        "repliedBy": { "type": "string", "maxLength": 160 },
+        "repliedAt": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["name", "subject", "message", "status", "createdAt"]
+    },
+    "BusinessDoc": {
+      "title": "BusinessDoc",
+      "description": "Internal Pluracore document, quotation, invoice, or correspondence",
+      "type": "object",
+      "properties": {
+        "docType": { "type": "string", "enum": ["invoice", "quotation", "letter", "report", "spreadsheet"] },
+        "reference": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 160 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientEmail": { "type": "string", "maxLength": 160 },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["docType", "title", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Security and administrative action log",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 100 },
+        "target": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["actorId", "action", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and RBAC roles" },
+    "/siteSettings/{docId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Global editable site settings" },
+    "/sitePages/{pageId}": { "schema": { "$ref": "#/entities/SitePage" }, "description": "CMS website pages" },
+    "/siteRevisions/{revId}": { "schema": { "$ref": "#/entities/SiteSettings" }, "description": "Saved website revision history" },
+    "/paymentAccounts/{accountId}": { "schema": { "$ref": "#/entities/PaymentAccount" }, "description": "Official GTBank, OPAY, and FCMB payment accounts" },
+    "/domainExtensions/{extId}": { "schema": { "$ref": "#/entities/DomainExtension" }, "description": "TLD extension catalog and pricing" },
+    "/services/{serviceId}": { "schema": { "$ref": "#/entities/ServiceItem" }, "description": "Pluracore business, digital, and educational services" },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/ProductItem" }, "description": "Downloadable digital products" },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Customer orders and manual bank payment proofs" },
+    "/domainRecords/{domainId}": { "schema": { "$ref": "#/entities/DomainRecord" }, "description": "Registered and transferred domains" },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Pluracore Digital Academy courses" },
+    "/enrollments/{enrollmentId}": { "schema": { "$ref": "#/entities/Enrollment" }, "description": "Student enrollments and approval states" },
+    "/certificates/{certId}": { "schema": { "$ref": "#/entities/Certificate" }, "description": "Issued certificates" },
+    "/forumPosts/{postId}": { "schema": { "$ref": "#/entities/ForumPost" }, "description": "Student forum discussions" },
+    "/forumReplies/{replyId}": { "schema": { "$ref": "#/entities/ForumPost" }, "description": "Replies to forum posts" },
+    "/messages/{messageId}": { "schema": { "$ref": "#/entities/DirectMessage" }, "description": "Persistent private messages" },
+    "/classSchedules/{classId}": { "schema": { "$ref": "#/entities/ClassSchedule" }, "description": "Online classroom schedule" },
+    "/staffTasks/{taskId}": { "schema": { "$ref": "#/entities/StaffTask" }, "description": "Staff assignments and task reports" },
+    "/supportTickets/{ticketId}": { "schema": { "$ref": "#/entities/SupportTicket" }, "description": "Customer enquiries and support tickets" },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Per-user notifications" },
+    "/businessDocs/{docId}": { "schema": { "$ref": "#/entities/BusinessDoc" }, "description": "Internal business tools documents" },
+    "/mediaAssets/{assetId}": { "schema": { "$ref": "#/entities/ProductItem" }, "description": "Media library assets" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Management audit log" },
+    "/announcements/{annId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Platform announcements for students, staff, and customers" },
+    "/assignmentSubmissions/{subId}": { "schema": { "$ref": "#/entities/Enrollment" }, "description": "Student assignment submissions and instructor grading" }
+  }
+}
