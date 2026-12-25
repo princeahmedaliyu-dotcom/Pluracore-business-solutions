@@ -3,27 +3,33 @@ import {
   Award,
   BookOpen,
   Briefcase,
+  Check,
+  Copy,
   ExternalLink,
   Eye,
   FileDown,
   FileSpreadsheet,
   FileText,
   Package,
+  QrCode,
   Receipt,
   RotateCcw,
   Save,
   Search,
   Sparkles,
   Lock,
+  Trash2,
+  Upload,
 } from 'lucide-react';
-import { doc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db, makeSafeId } from '../../lib/firebase';
 import { usePlatform } from '../../context/PlatformContext';
-import { formatDate, generateCertificateNumber, safeExternalUrl } from '../../lib/format';
+import { formatDate, generateCertificateNumber, generateStudentId, gradeFromScore, safeExternalUrl } from '../../lib/format';
 import {
   DEFAULT_CERTIFICATE_TEMPLATE,
   SAMPLE_CERTIFICATE_NUMBER,
   SAMPLE_STUDENT_ID,
+  buildCertificateVerificationUrl,
   downloadCertificatePdf,
   downloadCourseTextbookPdf,
   downloadDigitalProductPdf,
@@ -32,6 +38,7 @@ import {
   downloadReceiptPdf,
   downloadServiceDeliveryKitPdf,
   downloadTranscriptPdf,
+  generateQrDataUrl,
 } from '../../lib/pdfGenerator';
 import { SampleCredentialsPanel } from '../../components/SampleCredentialsPanel';
 import { Modal } from '../../components/BrandUI';
@@ -51,6 +58,7 @@ interface Props {
   certificates: Certificate[];
   businessDocs: BusinessDoc[];
   mediaAssets: MediaAsset[];
+  initialSub?: 'library' | 'templates';
   onRefresh: () => Promise<void>;
 }
 
@@ -70,10 +78,12 @@ interface PdfLibraryEntry {
   subtitle: string;
   category: Exclude<PdfCategory, 'All'>;
   externalUrl?: string;
+  dataUrl?: string;
   badge?: string;
   restricted?: boolean;
   onGenerateBlob?: () => Promise<Blob | void> | Blob | void;
   onDownload?: () => Promise<Blob | void> | Blob | void;
+  onDelete?: () => Promise<void>;
 }
 
 const CATEGORIES: PdfCategory[] = [
@@ -93,6 +103,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
   certificates,
   businessDocs,
   mediaAssets,
+  initialSub = 'library',
   onRefresh,
 }) => {
   const {
@@ -107,10 +118,18 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
     notify,
   } = usePlatform();
 
-  const [sub, setSub] = useState<'library' | 'templates'>('library');
+  const [sub, setSub] = useState<'library' | 'templates'>(initialSub);
   const [category, setCategory] = useState<PdfCategory>('All');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [uploadingLib, setUploadingLib] = useState(false);
+  const [libFileTitle, setLibFileTitle] = useState('');
+  const [libFileUrl, setLibFileUrl] = useState('');
+  const [libFileType, setLibFileType] = useState<'pdf' | 'image' | 'banner' | 'video'>('pdf');
+
+  useEffect(() => {
+    setSub(initialSub);
+  }, [initialSub]);
 
   // Inline PDF Preview Modal state
   const [preview, setPreview] = useState<{
@@ -152,7 +171,21 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
     });
   }, [settings.certificateTemplate]);
 
-  // Custom / Sample document fields for live preview & ad-hoc issuing
+  // On-Demand Generator state (existing student enrollment OR custom recipient)
+  const [genSource, setGenSource] = useState<'student' | 'custom'>('custom');
+  const [selectedEnrId, setSelectedEnrId] = useState<string>('');
+  const [saveToRegistry, setSaveToRegistry] = useState(true);
+  const [lastIssued, setLastIssued] = useState<{
+    kindLabel: string;
+    recipientName: string;
+    authCode: string;
+    verifyUrl: string;
+    qrDataUrl: string | null;
+    saved: boolean;
+  } | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  // Custom / Sample document fields for live preview & on-demand issuing
   const [sample, setSample] = useState({
     recipientName: 'Amina Bello',
     studentIdCode: SAMPLE_STUDENT_ID,
@@ -160,9 +193,40 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
     duration: courses[0]?.duration || '12 Weeks',
     score: '92',
     grade: 'Distinction',
+    remarks: '',
     issueCertType: 'completion' as 'completion' | 'participation',
   });
   const [issuingCustom, setIssuingCustom] = useState(false);
+
+  const selectedEnrollment = useMemo(
+    () => enrollments.find((e) => e.id === selectedEnrId) || null,
+    [enrollments, selectedEnrId]
+  );
+
+  const handleSelectEnrollment = (enrId: string) => {
+    setSelectedEnrId(enrId);
+    const enr = enrollments.find((e) => e.id === enrId);
+    if (!enr) return;
+    const matchedCourse = courses.find((c) => c.id === enr.courseId);
+    const numericScore = typeof enr.examScore === 'number' ? enr.examScore : 85;
+    setSample((prev) => ({
+      ...prev,
+      recipientName: enr.studentName,
+      studentIdCode: enr.studentIdCode || generateStudentId(),
+      courseTitle: enr.courseTitle || matchedCourse?.title || prev.courseTitle,
+      duration: matchedCourse?.duration || prev.duration,
+      score: String(numericScore),
+      grade:
+        numericScore >= 85
+          ? 'Distinction'
+          : numericScore >= 75
+            ? 'Upper Merit'
+            : numericScore >= 70
+              ? 'Merit'
+              : 'Pass',
+      remarks: enr.instructorFeedback || '',
+    }));
+  };
 
   // Build effective settings previewing unsaved template edits immediately
   const liveSettings: SiteSettings = useMemo(
@@ -238,6 +302,12 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
         badge: kindLabel,
         onGenerateBlob: () => downloadCertificatePdf(cert, liveSettings, 'blob'),
         onDownload: () => downloadCertificatePdf(cert, liveSettings, 'download'),
+        onDelete: async () => {
+          await deleteDoc(doc(db, 'certificates', cert.id));
+          await logAudit('CERTIFICATE_DELETED', cert.certificateNumber, `Deleted certificate for ${cert.studentName}`);
+          await onRefresh();
+          notify(`Deleted certificate ${cert.certificateNumber}.`, 'info');
+        },
       });
     });
 
@@ -292,25 +362,101 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
         badge: bdoc.docType,
         onGenerateBlob: () => downloadQuotationPdf(bdoc, liveSettings, 'blob'),
         onDownload: () => downloadQuotationPdf(bdoc, liveSettings, 'download'),
+        onDelete: async () => {
+          await deleteDoc(doc(db, 'businessDocs', bdoc.id));
+          await logAudit('BUSINESS_DOC_DELETED', bdoc.reference, `Deleted ${bdoc.docType}: ${bdoc.title}`);
+          await onRefresh();
+          notify(`Deleted "${bdoc.title}".`, 'info');
+        },
       });
     });
 
-    // 8. Uploaded / Linked PDF Media Assets
-    mediaAssets
-      .filter((m) => m.type === 'pdf' || /\.pdf(\?|$)/i.test(m.url))
-      .forEach((m) => {
-        items.push({
-          id: `media-${m.id}`,
-          title: m.title,
-          subtitle: `${m.notes || 'Website Media PDF'} · ${formatDate(m.createdAt)}`,
-          category: 'Media PDFs',
-          badge: 'Media PDF',
-          externalUrl: safeExternalUrl(m.url),
-        });
+    // 8. ALL Uploaded / Linked Media & Library Files
+    mediaAssets.forEach((m) => {
+      const isDataUrl = m.url.startsWith('data:');
+      items.push({
+        id: `media-${m.id}`,
+        title: m.title,
+        subtitle: `${m.type.toUpperCase()} · ${m.notes || 'Website Library File'} · ${formatDate(m.createdAt)}`,
+        category: 'Media PDFs',
+        badge: isDataUrl ? `Uploaded ${m.type.toUpperCase()}` : m.type.toUpperCase(),
+        dataUrl: isDataUrl ? m.url : undefined,
+        externalUrl: isDataUrl ? undefined : safeExternalUrl(m.url),
+        onDownload: isDataUrl
+          ? () => {
+              const a = document.createElement('a');
+              a.href = m.url;
+              a.download = m.title.replace(/[^a-zA-Z0-9_-]+/g, '-');
+              a.click();
+            }
+          : undefined,
+        onDelete: async () => {
+          await deleteDoc(doc(db, 'mediaAssets', m.id));
+          await logAudit('MEDIA_FILE_DELETED', m.id, `Deleted library file: ${m.title}`);
+          await onRefresh();
+          notify(`Deleted "${m.title}" from library.`, 'info');
+        },
       });
+    });
 
     return items;
-  }, [courses, services, products, certificates, enrollments, orders, businessDocs, mediaAssets, paymentAccounts, liveSettings]);
+  }, [courses, services, products, certificates, enrollments, orders, businessDocs, mediaAssets, paymentAccounts, liveSettings, logAudit, onRefresh, notify]);
+
+  const handleLibraryFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 750 * 1024) {
+      notify('Direct upload supports files up to 750 KB. For larger PDFs/videos, paste an external HTTPS URL.', 'error');
+      e.target.value = '';
+      return;
+    }
+    setUploadingLib(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = typeof reader.result === 'string' ? reader.result : '';
+      const inferred: 'pdf' | 'image' | 'video' = file.type.includes('pdf')
+        ? 'pdf'
+        : file.type.includes('video')
+          ? 'video'
+          : 'image';
+      setLibFileTitle((prev) => prev.trim() || file.name.replace(/\.[^.]+$/, ''));
+      setLibFileType(inferred);
+      setLibFileUrl(url);
+      setUploadingLib(false);
+      notify(`Loaded "${file.name}". Click Upload to Library to save.`, 'info');
+    };
+    reader.onerror = () => {
+      setUploadingLib(false);
+      notify('Could not read file.', 'error');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleSaveLibraryUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!libFileTitle.trim() || !libFileUrl.trim()) {
+      notify('Choose a file or paste an HTTPS URL and enter a title.', 'error');
+      return;
+    }
+    try {
+      const id = makeSafeId('med');
+      await setDoc(doc(db, 'mediaAssets', id), {
+        title: libFileTitle.trim(),
+        type: libFileType,
+        url: libFileUrl.trim(),
+        notes: libFileUrl.startsWith('data:') ? 'Direct upload via Library' : 'External link via Library',
+        createdAt: new Date().toISOString(),
+      });
+      await logAudit('LIBRARY_FILE_UPLOADED', id, `Uploaded: ${libFileTitle.trim()}`);
+      setLibFileTitle('');
+      setLibFileUrl('');
+      await onRefresh();
+      notify('File added to the Website Library.', 'success');
+    } catch {
+      notify('Could not save file to library. Confirm Super Admin sign-in.', 'error');
+    }
+  };
 
   const filteredPdfs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -322,6 +468,14 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
   }, [allPdfs, category, search]);
 
   const openEntryPreview = async (entry: PdfLibraryEntry) => {
+    if (entry.dataUrl) {
+      setPreview({
+        title: entry.title,
+        blobUrl: entry.dataUrl,
+        onDownload: entry.onDownload,
+      });
+      return;
+    }
     if (entry.externalUrl && !entry.onGenerateBlob) {
       setPreview({
         title: entry.title,
@@ -488,38 +642,161 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
     }
   };
 
-  const handleIssueCustomCertificate = async () => {
-    if (!sample.recipientName.trim() || !sample.courseTitle.trim()) {
-      notify('Enter Recipient Name and Programme / Course Title first.', 'error');
+  const handleGenerateOnDemand = async (kind: 'completion' | 'participation' | 'transcript') => {
+    const activeEnr = genSource === 'student' ? selectedEnrollment : null;
+    const recipientName = (activeEnr ? sample.recipientName || activeEnr.studentName : sample.recipientName).trim();
+    const courseTitle = (activeEnr ? sample.courseTitle || activeEnr.courseTitle : sample.courseTitle).trim();
+    if (!recipientName || !courseTitle) {
+      notify(
+        genSource === 'student'
+          ? 'Select a student enrollment first (or switch to Custom Recipient Details).'
+          : 'Enter Recipient Name and Programme / Course Title first.',
+        'error'
+      );
       return;
     }
+
     setIssuingCustom(true);
+    setBusyId(`ondemand-${kind}`);
     try {
-      const certId = makeSafeId('cert');
+      const matchedCourse =
+        (activeEnr && courses.find((c) => c.id === activeEnr.courseId)) ||
+        courses.find((c) => c.title.toLowerCase() === courseTitle.toLowerCase()) ||
+        courses[0];
       const certNumber = generateCertificateNumber();
-      const cert: Certificate = {
-        id: certId,
-        certificateNumber: certNumber,
-        studentId: 'custom-issued',
-        studentIdCode: sample.studentIdCode.trim() || undefined,
-        studentName: sample.recipientName.trim(),
-        courseId: courses.find((c) => c.title.toLowerCase() === sample.courseTitle.trim().toLowerCase())?.id || 'custom',
-        courseTitle: sample.courseTitle.trim(),
-        certificateType: sample.issueCertType,
-        duration: sample.duration.trim() || undefined,
-        grade: sample.issueCertType === 'participation' ? 'Active Participant' : sample.grade || 'Distinction',
-        issuedBy: tpl.signatory2Name || profile?.fullName || 'Academic Director',
-        issuedAt: new Date().toISOString(),
-      };
-      await setDoc(doc(db, 'certificates', certId), cert);
-      await downloadCertificatePdf(cert, liveSettings, 'download');
-      await logAudit('CUSTOM_CERTIFICATE_ISSUED', certNumber, `${cert.studentName} — ${cert.courseTitle} (${cert.certificateType})`);
-      await onRefresh();
-      notify(`Custom ${sample.issueCertType} certificate (${certNumber}) saved & downloaded.`, 'success');
+      const authCode = saveToRegistry
+        ? certNumber
+        : activeEnr?.certificateId || sample.studentIdCode.trim() || certNumber;
+      const numericScore = Math.min(100, Math.max(0, Number(sample.score) || 85));
+      const now = new Date().toISOString();
+      const studentIdCode = (sample.studentIdCode.trim() || activeEnr?.studentIdCode || generateStudentId());
+
+      if (kind === 'transcript') {
+        const baseEnr = activeEnr
+          ? {
+              ...activeEnr,
+              studentName: recipientName,
+              studentIdCode,
+              courseTitle,
+              examScore: numericScore,
+              instructorFeedback: sample.remarks.trim() || activeEnr.instructorFeedback,
+            }
+          : buildSampleEnrollment().enr;
+
+        const transcriptEnr: Enrollment = activeEnr
+          ? baseEnr
+          : {
+              ...baseEnr,
+              id: certNumber,
+              studentName: recipientName,
+              studentIdCode,
+              courseTitle,
+              examScore: numericScore,
+              instructorFeedback: sample.remarks.trim() || undefined,
+              approvedBy: tpl.signatory2Name || profile?.fullName || 'Academic Registrar',
+            };
+
+        if (saveToRegistry) {
+          const transcriptCert: Certificate = {
+            id: certNumber,
+            certificateNumber: certNumber,
+            studentId: activeEnr?.studentId || 'custom-issued',
+            studentIdCode,
+            studentName: recipientName,
+            courseId: activeEnr?.courseId || matchedCourse?.id || 'custom',
+            courseTitle,
+            certificateType: 'completion',
+            duration: sample.duration.trim() || matchedCourse?.duration || undefined,
+            grade: `Transcript · ${gradeFromScore(numericScore).grade}`,
+            issuedBy: tpl.signatory2Name || profile?.fullName || 'Academic Registrar',
+            issuedAt: now,
+          };
+          await setDoc(doc(db, 'certificates', certNumber), transcriptCert);
+          if (activeEnr) {
+            await updateDoc(doc(db, 'enrollments', activeEnr.id), {
+              certificateId: certNumber,
+              transcriptIssuedAt: now,
+              updatedAt: now,
+            });
+          }
+          await onRefresh();
+        }
+
+        await downloadTranscriptPdf(transcriptEnr, matchedCourse, liveSettings, authCode, 'download');
+        await logAudit('TRANSCRIPT_GENERATED', authCode, `${recipientName} — ${courseTitle} (Registered: ${saveToRegistry ? 'Yes' : 'No'})`);
+        const verifyUrl = buildCertificateVerificationUrl(authCode);
+        const qrDataUrl = await generateQrDataUrl(verifyUrl);
+        setLastIssued({
+          kindLabel: 'Official Academic Transcript',
+          recipientName,
+          authCode,
+          verifyUrl,
+          qrDataUrl,
+          saved: saveToRegistry,
+        });
+        notify(`Academic transcript (${authCode}) generated & downloaded with QR authentication barcode.`, 'success');
+      } else {
+        const cert: Certificate = {
+          id: authCode,
+          certificateNumber: authCode,
+          studentId: activeEnr?.studentId || 'custom-issued',
+          studentIdCode,
+          studentName: recipientName,
+          courseId: activeEnr?.courseId || matchedCourse?.id || 'custom',
+          courseTitle,
+          certificateType: kind,
+          duration: sample.duration.trim() || matchedCourse?.duration || undefined,
+          grade: kind === 'participation' ? 'Active Participant' : sample.grade || 'Distinction',
+          issuedBy: tpl.signatory2Name || profile?.fullName || 'Academic Director',
+          issuedAt: now,
+        };
+        if (saveToRegistry) {
+          await setDoc(doc(db, 'certificates', authCode), cert);
+          if (activeEnr) {
+            await updateDoc(doc(db, 'enrollments', activeEnr.id), {
+              certificateId: authCode,
+              updatedAt: now,
+            });
+          }
+          await onRefresh();
+        }
+        await downloadCertificatePdf(cert, liveSettings, 'download');
+        await logAudit(
+          `CERTIFICATE_${kind.toUpperCase()}_GENERATED`,
+          authCode,
+          `${recipientName} — ${courseTitle} (Registered: ${saveToRegistry ? 'Yes' : 'No'})`
+        );
+        const verifyUrl = buildCertificateVerificationUrl(authCode);
+        const qrDataUrl = await generateQrDataUrl(verifyUrl);
+        setLastIssued({
+          kindLabel: kind === 'participation' ? 'Certificate of Participation' : 'Certificate of Completion',
+          recipientName,
+          authCode,
+          verifyUrl,
+          qrDataUrl,
+          saved: saveToRegistry,
+        });
+        notify(
+          `${kind === 'participation' ? 'Participation' : 'Completion'} certificate (${authCode}) generated & downloaded with QR authentication barcode.`,
+          'success'
+        );
+      }
     } catch {
-      notify('Could not save custom certificate. Confirm Management sign-in.', 'error');
+      notify('Could not generate or save credential. Confirm Management sign-in and try again.', 'error');
     } finally {
       setIssuingCustom(false);
+      setBusyId(null);
+    }
+  };
+
+  const copyVerifyUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(true);
+      notify('Barcode verification link copied.', 'success');
+      window.setTimeout(() => setCopiedUrl(false), 1800);
+    } catch {
+      notify('Could not copy link automatically.', 'error');
     }
   };
 
@@ -554,25 +831,82 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
             sub === 'templates' ? 'bg-white text-[#4C1D95] shadow-sm' : 'text-zinc-600'
           }`}
         >
-          <Award className="w-3.5 h-3.5" /> Certificate & Transcript Templates
+          <QrCode className="w-3.5 h-3.5" /> Generate Certs, Transcripts &amp; Templates
         </button>
       </div>
 
       {sub === 'library' && (
         <div className="space-y-5">
+          {/* Upload / Add Any File to Website Library */}
+          <form onSubmit={handleSaveLibraryUpload} className="bg-white rounded-xl border border-[#DDD6FE] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#2E1065] inline-flex items-center gap-1.5">
+                  <Upload className="w-4 h-4 text-[#4C1D95]" /> Upload File to Website Library
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Upload PDFs, images, banners, or documents directly (≤ 750 KB) or paste an HTTPS URL for larger files.
+                </p>
+              </div>
+              <label className="px-3.5 py-2 bg-[#F5F3FF] border border-[#DDD6FE] text-[#4C1D95] text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center gap-1.5">
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingLib ? 'Reading...' : 'Choose File'}
+                <input
+                  type="file"
+                  accept="application/pdf,image/*,video/mp4,.doc,.docx,.txt"
+                  onChange={handleLibraryFilePicked}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <input
+                required
+                placeholder="File Title"
+                value={libFileTitle}
+                onChange={(e) => setLibFileTitle(e.target.value)}
+                className="sm:col-span-4 px-3 py-2 text-xs border border-zinc-300 rounded-lg"
+              />
+              <select
+                value={libFileType}
+                onChange={(e) => setLibFileType(e.target.value as 'pdf' | 'image' | 'banner' | 'video')}
+                className="sm:col-span-2 px-3 py-2 text-xs border border-zinc-300 rounded-lg bg-white"
+              >
+                <option value="pdf">PDF</option>
+                <option value="image">Image</option>
+                <option value="banner">Banner</option>
+                <option value="video">Video</option>
+              </select>
+              <input
+                required
+                placeholder="https://... (auto-filled when uploading)"
+                value={libFileUrl.startsWith('data:') ? `[Uploaded File — ${Math.round(libFileUrl.length / 1024)} KB]` : libFileUrl}
+                onChange={(e) => setLibFileUrl(e.target.value)}
+                readOnly={libFileUrl.startsWith('data:')}
+                className="sm:col-span-4 px-3 py-2 text-xs font-mono border border-zinc-300 rounded-lg bg-zinc-50"
+              />
+              <button
+                type="submit"
+                className="sm:col-span-2 py-2 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                Save to Library
+              </button>
+            </div>
+          </form>
+
           <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-bold text-zinc-900">Complete Website PDF Library</h2>
+                <h2 className="font-display text-lg font-bold text-zinc-900">Complete Website PDF &amp; File Library</h2>
                 <p className="text-xs text-zinc-500 mt-0.5">
-                  View inline or download every PDF across Pluracore — including course textbooks, service SOP execution kits, digital products, issued certificates, transcripts, invoices, receipts, and media documents.
+                  View, download, upload, or delete files across Pluracore — including course textbooks, service SOP execution kits, digital products, issued certificates, transcripts, invoices, receipts, and media documents.
                 </p>
               </div>
               <div className="relative w-full sm:w-64 shrink-0">
                 <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Search PDFs..."
+                  placeholder="Search library files..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full pl-8 pr-3 py-2 text-xs border border-zinc-300 rounded-lg bg-white"
@@ -650,7 +984,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
                       >
                         {entry.externalUrl && !entry.onDownload ? (
                           <>
-                            <ExternalLink className="w-3.5 h-3.5" /> Open PDF
+                            <ExternalLink className="w-3.5 h-3.5" /> Open
                           </>
                         ) : (
                           <>
@@ -659,6 +993,16 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
                           </>
                         )}
                       </button>
+                      {entry.onDelete && (
+                        <button
+                          type="button"
+                          onClick={() => entry.onDelete?.()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold rounded-lg cursor-pointer"
+                          title="Delete file"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -763,82 +1107,216 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Sample & Custom Certificate Generator */}
-          <div className="bg-white rounded-xl border border-zinc-200 p-6 space-y-4">
-            <div className="flex items-start justify-between gap-3">
+          {/* On-Demand Certificate & Transcript Generator (Anytime, QR Barcode Authenticated) */}
+          <div className="bg-white rounded-xl border-2 border-[#4C1D95]/30 p-6 space-y-5 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
               <div>
-                <h3 className="font-display text-base font-bold text-zinc-900 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#C9A24B]" /> Live Preview Data & Custom Certificate Generator
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#4C1D95] inline-flex items-center gap-1.5">
+                  <QrCode className="w-3.5 h-3.5" /> Instant Academic Management Studio
+                </p>
+                <h3 className="font-display text-lg font-bold text-zinc-900 mt-1 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#C9A24B]" /> Generate Transcript, Participation &amp; Completion Certificate Anytime
                 </h3>
-                <p className="text-xs text-zinc-500 mt-0.5">
-                  Adjust these fields to preview templates with any name or programme — or click “Save & Issue Custom Certificate” to store it in your Certificates Archive.
+                <p className="text-xs text-zinc-600 mt-0.5">
+                  Every document generated here embeds a scannable <strong>QR Authentication Barcode</strong> linking directly back to the Pluracore Academic Management verification registry.
                 </p>
               </div>
+              <div className="flex gap-1 p-1 bg-zinc-100 rounded-lg shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setGenSource('student')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                    genSource === 'student' ? 'bg-white text-[#4C1D95] shadow-sm' : 'text-zinc-600'
+                  }`}
+                >
+                  Existing Student
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGenSource('custom')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                    genSource === 'custom' ? 'bg-white text-[#4C1D95] shadow-sm' : 'text-zinc-600'
+                  }`}
+                >
+                  Custom Recipient
+                </button>
+              </div>
             </div>
+
+            {genSource === 'student' && (
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                  Select Student Enrollment ({enrollments.length} records)
+                </label>
+                <select
+                  value={selectedEnrId}
+                  onChange={(e) => handleSelectEnrollment(e.target.value)}
+                  className="w-full px-3 py-2.5 text-xs border border-zinc-300 rounded-lg bg-white"
+                >
+                  <option value="">-- Choose any registered / approved student --</option>
+                  {enrollments.map((enr) => (
+                    <option key={enr.id} value={enr.id}>
+                      {enr.studentName} ({enr.studentIdCode || 'ID Pending'}) — {enr.courseTitle} [{enr.status}]
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <input
-                placeholder="Recipient Full Name"
-                value={sample.recipientName}
-                onChange={(e) => setSample({ ...sample, recipientName: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg"
-              />
-              <input
-                placeholder="Student / Ref ID"
-                value={sample.studentIdCode}
-                onChange={(e) => setSample({ ...sample, studentIdCode: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg font-mono"
-              />
-              <input
-                placeholder="Course / Programme Title"
-                value={sample.courseTitle}
-                onChange={(e) => setSample({ ...sample, courseTitle: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg"
-              />
-              <input
-                placeholder="Duration (e.g. 8 Weeks)"
-                value={sample.duration}
-                onChange={(e) => setSample({ ...sample, duration: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg"
-              />
-              <select
-                value={sample.grade}
-                onChange={(e) => setSample({ ...sample, grade: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg bg-white"
-              >
-                <option value="Distinction">Standing: Distinction</option>
-                <option value="Upper Merit">Standing: Upper Merit</option>
-                <option value="Merit">Standing: Merit</option>
-                <option value="Pass">Standing: Pass</option>
-              </select>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                placeholder="Sample Transcript Score %"
-                value={sample.score}
-                onChange={(e) => setSample({ ...sample, score: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg font-mono"
-              />
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Recipient Full Name</label>
+                <input
+                  placeholder="Recipient Full Name"
+                  value={sample.recipientName}
+                  onChange={(e) => setSample({ ...sample, recipientName: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Student / Ref ID</label>
+                <input
+                  placeholder="Student / Ref ID"
+                  value={sample.studentIdCode}
+                  onChange={(e) => setSample({ ...sample, studentIdCode: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Programme / Course Title</label>
+                <input
+                  placeholder="Course / Programme Title"
+                  value={sample.courseTitle}
+                  onChange={(e) => setSample({ ...sample, courseTitle: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Duration</label>
+                <input
+                  placeholder="Duration (e.g. 8 Weeks)"
+                  value={sample.duration}
+                  onChange={(e) => setSample({ ...sample, duration: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Certificate Standing</label>
+                <select
+                  value={sample.grade}
+                  onChange={(e) => setSample({ ...sample, grade: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg bg-white"
+                >
+                  <option value="Distinction">Standing: Distinction</option>
+                  <option value="Upper Merit">Standing: Upper Merit</option>
+                  <option value="Merit">Standing: Merit</option>
+                  <option value="Pass">Standing: Pass</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Transcript Overall Score %</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  placeholder="Score %"
+                  value={sample.score}
+                  onChange={(e) => setSample({ ...sample, score: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Optional Transcript / Faculty Remarks</label>
+                <input
+                  placeholder="Optional remark printed on the Academic Transcript..."
+                  value={sample.remarks}
+                  onChange={(e) => setSample({ ...sample, remarks: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg"
+                />
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <select
-                value={sample.issueCertType}
-                onChange={(e) => setSample({ ...sample, issueCertType: e.target.value as 'completion' | 'participation' })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg bg-white"
-              >
-                <option value="completion">Issue as Completion Certificate</option>
-                <option value="participation">Issue as Participation Certificate</option>
-              </select>
+
+            <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={saveToRegistry}
+                onChange={(e) => setSaveToRegistry(e.target.checked)}
+                className="rounded border-zinc-300 text-[#4C1D95]"
+              />
+              <span>
+                <strong>Register in live QR authentication database</strong> (recommended so anyone scanning the barcode confirms it as authentic)
+              </span>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
               <button
                 type="button"
                 disabled={issuingCustom}
-                onClick={handleIssueCustomCertificate}
-                className="px-4 py-2 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                onClick={() => handleGenerateOnDemand('completion')}
+                className="px-4 py-2.5 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
               >
-                <Award className="w-3.5 h-3.5" />
-                {issuingCustom ? 'Issuing...' : 'Save & Issue Custom Certificate'}
+                <Award className="w-4 h-4" />
+                {busyId === 'ondemand-completion' ? 'Generating...' : 'Completion Certificate'}
+              </button>
+              <button
+                type="button"
+                disabled={issuingCustom}
+                onClick={() => handleGenerateOnDemand('participation')}
+                className="px-4 py-2.5 bg-[#C9A24B] hover:bg-[#B8923E] text-[#1A0A3B] text-xs font-bold rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <Award className="w-4 h-4" />
+                {busyId === 'ondemand-participation' ? 'Generating...' : 'Participation Certificate'}
+              </button>
+              <button
+                type="button"
+                disabled={issuingCustom}
+                onClick={() => handleGenerateOnDemand('transcript')}
+                className="px-4 py-2.5 bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                {busyId === 'ondemand-transcript' ? 'Generating...' : 'Academic Transcript'}
               </button>
             </div>
+
+            {lastIssued && (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                {lastIssued.qrDataUrl && (
+                  <img
+                    src={lastIssued.qrDataUrl}
+                    alt={`QR authentication code for ${lastIssued.authCode}`}
+                    className="w-20 h-20 rounded-lg border border-emerald-300 bg-white p-1 shrink-0"
+                  />
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+                    {lastIssued.saved ? 'Registered & Live for Barcode Authentication' : 'Downloaded (Draft — Not Saved to Registry)'}
+                  </p>
+                  <p className="text-sm font-bold text-emerald-950">
+                    {lastIssued.kindLabel} — {lastIssued.recipientName}
+                  </p>
+                  <p className="font-mono text-xs text-emerald-900 break-all">
+                    Auth Code: <strong>{lastIssued.authCode}</strong>
+                  </p>
+                  <p className="text-[11px] text-emerald-800 break-all">{lastIssued.verifyUrl}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => copyVerifyUrl(lastIssued.verifyUrl)}
+                    className="px-3 py-1.5 bg-white border border-emerald-300 text-emerald-900 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedUrl ? 'Copied' : 'Copy Link'}
+                  </button>
+                  <a
+                    href={lastIssued.verifyUrl}
+                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> Test Auth Page
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Persistent Template Customization Form */}

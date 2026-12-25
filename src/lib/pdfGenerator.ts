@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import QRCode from 'qrcode';
 import {
   BusinessDoc,
   Certificate,
@@ -14,6 +15,31 @@ import {
 import { formatCurrency, formatDate, gradeFromScore } from './format';
 
 export type PdfOutputMode = 'download' | 'blob';
+
+export function buildCertificateVerificationUrl(code: string): string {
+  const clean = (code || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://pluracore.com';
+  return `${origin}/#/academy?verify=${encodeURIComponent(clean)}`;
+}
+
+export async function generateQrDataUrl(text: string): Promise<string | null> {
+  try {
+    return await QRCode.toDataURL(text, {
+      width: 256,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#2E1065',
+        light: '#FFFFFF',
+      },
+    });
+  } catch {
+    return null;
+  }
+}
 
 export const BOOK_AUTHOR_NAME = 'Engr. Aliyu Gentle Ahmed';
 export const SAMPLE_STUDENT_ID = 'PLR-STU-2026-0001';
@@ -384,6 +410,12 @@ export function downloadQuotationPdf(bdoc: BusinessDoc, settings: SiteSettings, 
 
 export async function downloadCertificatePdf(cert: Certificate, settings: SiteSettings, output: PdfOutputMode = 'download'): Promise<Blob | void> {
   const logoData = await loadLogoDataUrl(settings.logoUrl);
+  const verifyCode =
+    cert.id && !cert.id.startsWith('sample-') && cert.id !== 'preview-sample'
+      ? cert.id
+      : cert.certificateNumber;
+  const verifyUrl = buildCertificateVerificationUrl(verifyCode);
+  const qrDataUrl = await generateQrDataUrl(verifyUrl);
   const tpl = resolveTemplate(settings);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const w = doc.internal.pageSize.getWidth();
@@ -517,26 +549,56 @@ export async function downloadCertificatePdf(cert: Certificate, settings: SiteSe
   doc.text('VERIFIED', sealX, sealY + 1.5, { align: 'center' });
   doc.text(tpl.sealLabel.toUpperCase().slice(0, 12), sealX, sealY + 4.2, { align: 'center' });
 
-  // Signatures
+  // Scannable QR Authentication Barcode Card (links back to Academic Management Registry)
+  const qrBoxX = 21;
+  const qrBoxY = 150;
+  const qrBoxW = 29;
+  const qrBoxH = 36;
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(qrBoxX, qrBoxY, qrBoxW, qrBoxH, 1.5, 1.5, 'FD');
+  if (qrDataUrl) {
+    try {
+      doc.addImage(qrDataUrl, 'PNG', qrBoxX + 3.5, qrBoxY + 2.2, 22, 22);
+      doc.link(qrBoxX, qrBoxY, qrBoxW, qrBoxH, { url: verifyUrl });
+    } catch {
+      // Ignore image render error cleanly
+    }
+  }
+  doc.setTextColor(...ROYAL_DARK);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(4.9);
+  doc.text('SCAN TO AUTHENTICATE', qrBoxX + qrBoxW / 2, qrBoxY + 27, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(4.3);
+  doc.setTextColor(...MUTED);
+  doc.text('Academic Mgmt Verification', qrBoxX + qrBoxW / 2, qrBoxY + 30.2, { align: 'center' });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(4.5);
+  doc.setTextColor(...NAVY);
+  doc.text(cert.certificateNumber.slice(0, 22), qrBoxX + qrBoxW / 2, qrBoxY + 33.4, { align: 'center' });
+
+  // Signatures (balanced symmetrically around the center gold seal)
   doc.setDrawColor(160, 160, 180);
   doc.setLineWidth(0.4);
-  doc.line(42, 173, 114, 173);
-  doc.line(w - 114, 173, w - 42, 173);
+  doc.line(58, 173, 120, 173);
+  doc.line(w - 114, 173, w - 52, 173);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(...NAVY);
-  doc.text(tpl.signatory1Name, 78, 179, { align: 'center' });
-  doc.text(cert.issuedBy || tpl.signatory2Name, w - 78, 179, { align: 'center' });
+  doc.text(tpl.signatory1Name, 89, 179, { align: 'center' });
+  doc.text(cert.issuedBy || tpl.signatory2Name, w - 83, 179, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8);
   doc.setTextColor(...MUTED);
-  doc.text(tpl.signatory1Title, 78, 184, { align: 'center' });
-  doc.text(tpl.signatory2Title, w - 78, 184, { align: 'center' });
+  doc.text(tpl.signatory1Title, 89, 184, { align: 'center' });
+  doc.text(tpl.signatory2Title, w - 83, 184, { align: 'center' });
 
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.2);
   doc.text(
-    `${tpl.verificationNote}  ·  ${settings.officialEmail}  ·  ${settings.whatsappNumber}`,
+    `Auth Ref: ${verifyCode}  ·  ${tpl.verificationNote}  ·  ${settings.officialEmail}  ·  ${settings.whatsappNumber}`,
     w / 2,
     191,
     { align: 'center' }
@@ -562,6 +624,9 @@ export async function downloadTranscriptPdf(
   output: PdfOutputMode = 'download'
 ): Promise<Blob | void> {
   const logoData = await loadLogoDataUrl(settings.logoUrl);
+  const transcriptVerifyCode = certNumber || enrollment.certificateId || enrollment.studentIdCode || enrollment.id;
+  const transcriptVerifyUrl = buildCertificateVerificationUrl(transcriptVerifyCode);
+  const qrDataUrl = await generateQrDataUrl(transcriptVerifyUrl);
   const tpl = resolveTemplate(settings);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const w = doc.internal.pageSize.getWidth();
@@ -734,14 +799,45 @@ export async function downloadTranscriptPdf(
     `This official transcript reflects verified academic records maintained by Pluracore Digital Academy for ${enrollment.studentName}.`;
   doc.text(doc.splitTextToSize(remarkText, w - 32), 16, ry + 6);
 
-  // Grading key
-  doc.setFontSize(7.6);
+  // Grading key (wrapped to stay clear of the QR authentication box)
+  doc.setFontSize(7.3);
   doc.setTextColor(...MUTED);
-  doc.text(
-    tpl.gradingKeyNote,
-    16,
-    h - 46
-  );
+  const keyLines = doc.splitTextToSize(tpl.gradingKeyNote, w - 68);
+  doc.text(keyLines, 16, h - 49);
+  doc.setFontSize(7);
+  doc.setTextColor(...ROYAL_DARK);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Authentication Code: ${transcriptVerifyCode}`, 16, h - 39);
+
+  // Scannable QR Authentication Barcode Card (links back to Academic Management Registry)
+  const tQrW = 29;
+  const tQrH = 33;
+  const tQrX = w - 16 - tQrW;
+  const tQrY = h - 67;
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(tQrX, tQrY, tQrW, tQrH, 1.5, 1.5, 'FD');
+  if (qrDataUrl) {
+    try {
+      doc.addImage(qrDataUrl, 'PNG', tQrX + 4, tQrY + 2, 21, 21);
+      doc.link(tQrX, tQrY, tQrW, tQrH, { url: transcriptVerifyUrl });
+    } catch {
+      // Ignore image render error cleanly
+    }
+  }
+  doc.setTextColor(...ROYAL_DARK);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(4.8);
+  doc.text('SCAN TO AUTHENTICATE', tQrX + tQrW / 2, tQrY + 25.8, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(4.2);
+  doc.setTextColor(...MUTED);
+  doc.text('Academic Mgmt Registry', tQrX + tQrW / 2, tQrY + 28.8, { align: 'center' });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(4.3);
+  doc.setTextColor(...NAVY);
+  doc.text(String(transcriptVerifyCode).slice(0, 22), tQrX + tQrW / 2, tQrY + 31.6, { align: 'center' });
 
   // Signatures
   doc.setDrawColor(175, 175, 190);

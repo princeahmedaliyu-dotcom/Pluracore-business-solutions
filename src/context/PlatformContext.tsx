@@ -124,7 +124,8 @@ const PlatformContext = createContext<PlatformContextValue | null>(null);
 const CART_STORAGE_KEY = 'pluracore_cart_v1';
 
 function parseHash(): { route: AppRoute; slug: string | null } {
-  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
+  const hash = rawHash.split('?')[0].trim();
   if (!hash || hash === 'home') return { route: 'home', slug: null };
   if (hash.startsWith('page/')) {
     return { route: 'page', slug: hash.slice(5) };
@@ -417,14 +418,43 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
           return { ...data, role: resolvedRole, emailVerified: user.emailVerified };
         }
-      } catch {
-        // Proceed to create
+      } catch (readErr) {
+        // Never fall through to setDoc on a read failure: if the document already exists,
+        // setDoc would evaluate allow update and could fail or risk overwriting role/profile data.
+        handleFirestoreError(readErr, OperationType.GET, `users/${user.uid}`, true);
+        const fallbackEmail =
+          user.email || user.providerData?.find((p) => p.email)?.email || extra?.email || '';
+        return {
+          uid: user.uid,
+          fullName:
+            staffInvite?.fullName ||
+            extra?.fullName ||
+            user.displayName ||
+            (fallbackEmail ? fallbackEmail.split('@')[0] : 'Pluracore User'),
+          email: fallbackEmail,
+          phone: staffInvite?.phone || extra?.phone || '',
+          country: staffInvite?.country || extra?.country || 'Nigeria',
+          role: isBootstrapAdmin ? 'super_admin' : staffInvite ? staffInvite.role : 'customer',
+          selectedCourseId: extra?.selectedCourseId || '',
+          studentApproved: false,
+          suspended: false,
+          emailVerified: user.emailVerified,
+          createdAt: now,
+          updatedAt: now,
+          ...(staffInvite ? staffFields : {}),
+        };
       }
 
+      const resolvedEmail =
+        user.email || user.providerData?.find((p) => p.email)?.email || extra?.email || '';
       const newProfile: UserProfile = {
         uid: user.uid,
-        fullName: staffInvite?.fullName || extra?.fullName || user.displayName || user.email?.split('@')[0] || 'Pluracore User',
-        email: user.email || '',
+        fullName:
+          staffInvite?.fullName ||
+          extra?.fullName ||
+          user.displayName ||
+          (resolvedEmail ? resolvedEmail.split('@')[0] : 'Pluracore User'),
+        email: resolvedEmail,
         phone: staffInvite?.phone || extra?.phone || '',
         country: staffInvite?.country || extra?.country || 'Nigeria',
         role: isBootstrapAdmin ? 'super_admin' : staffInvite ? staffInvite.role : 'customer',
@@ -461,9 +491,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return unsub;
   }, [ensureUserProfile, refreshPaymentAccounts]);
 
-  const isSuperAdmin =
-    Boolean(firebaseUser && isEmailSuperAdmin(firebaseUser.email, firebaseUser.emailVerified)) ||
-    profile?.role === 'super_admin';
+  const effectiveAuthEmail =
+    firebaseUser?.email ||
+    firebaseUser?.providerData?.find((p) => p?.email)?.email ||
+    null;
+  const isSuperAdmin = Boolean(
+    firebaseUser && isEmailSuperAdmin(effectiveAuthEmail, firebaseUser.emailVerified)
+  );
   const isManagement = isSuperAdmin || profile?.role === 'management';
   const isInstructor = isManagement || profile?.role === 'instructor';
   const isStaff = isManagement || profile?.role === 'staff' || profile?.role === 'instructor';

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { CheckCircle2, XCircle, Landmark, Download, Eye } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, XCircle, Landmark, Download, Eye, Trash2, Plus, Search, ExternalLink } from 'lucide-react';
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   query,
@@ -19,7 +20,7 @@ import {
 } from 'recharts';
 import { db, makeSafeId } from '../../lib/firebase';
 import { usePlatform } from '../../context/PlatformContext';
-import { formatCurrency, formatDateTime } from '../../lib/format';
+import { formatCurrency, formatDateTime, safeExternalUrl } from '../../lib/format';
 import { downloadReceiptPdf } from '../../lib/pdfGenerator';
 import { Modal, formatStatusLabel, statusTextStyle } from '../../components/BrandUI';
 import { Order, PaymentAccount } from '../../types/pluracore';
@@ -35,7 +36,14 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
   const [txRef, setTxRef] = useState('');
   const [adminNote, setAdminNote] = useState('');
   const [bankEdits, setBankEdits] = useState<PaymentAccount[]>(paymentAccounts);
+  const [newAcc, setNewAcc] = useState({ bankName: '', accountName: '', accountNumber: '', instructions: '' });
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderFilter, setOrderFilter] = useState<'all' | Order['status']>('all');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setBankEdits(paymentAccounts);
+  }, [paymentAccounts]);
 
   const verifyOrder = async (order: Order, nextStatus: 'verified' | 'rejected' | 'completed') => {
     setBusy(true);
@@ -100,6 +108,49 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
     notify(`${acc.bankName} payment account saved.`, 'success');
   };
 
+  const addBankAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAcc.bankName.trim() || !newAcc.accountName.trim() || !newAcc.accountNumber.trim()) return;
+    const id = makeSafeId('bank');
+    await setDoc(doc(db, 'paymentAccounts', id), {
+      id,
+      bankName: newAcc.bankName.trim(),
+      accountName: newAcc.accountName.trim(),
+      accountNumber: newAcc.accountNumber.trim(),
+      currency: 'NGN',
+      instructions: newAcc.instructions.trim() || 'Transfer exact amount and upload proof of payment.',
+      active: true,
+      updatedAt: new Date().toISOString(),
+    });
+    setNewAcc({ bankName: '', accountName: '', accountNumber: '', instructions: '' });
+    await refreshPaymentAccounts();
+    await logAudit('PAYMENT_ACCOUNT_ADDED', newAcc.bankName.trim(), newAcc.accountNumber.trim());
+    notify(`Added ${newAcc.bankName.trim()} payment account.`, 'success');
+  };
+
+  const deleteBankAccount = async (acc: PaymentAccount) => {
+    await deleteDoc(doc(db, 'paymentAccounts', acc.id));
+    await refreshPaymentAccounts();
+    await logAudit('PAYMENT_ACCOUNT_DELETED', acc.bankName, acc.accountNumber);
+    notify(`Deleted ${acc.bankName} account.`, 'info');
+  };
+
+  const deleteOrder = async (ord: Order) => {
+    await deleteDoc(doc(db, 'orders', ord.id));
+    await logAudit('ORDER_DELETED', ord.paymentReference, `Deleted order record (${ord.customerEmail})`);
+    await onRefresh();
+    notify(`Deleted order ${ord.paymentReference}.`, 'info');
+  };
+
+  const filteredOrders = orders.filter((o) => {
+    if (orderFilter !== 'all' && o.status !== orderFilter) return false;
+    if (orderSearch.trim()) {
+      const q = orderSearch.toLowerCase();
+      return `${o.paymentReference} ${o.customerName} ${o.customerEmail} ${o.selectedBankName || ''}`.toLowerCase().includes(q);
+    }
+    return true;
+  });
+
   // Financial report aggregates
   const verifiedTotal = orders
     .filter((o) => ['verified', 'in_progress', 'completed'].includes(o.status))
@@ -152,14 +203,39 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
 
       {/* Payment Verification Table */}
       <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between">
-          <h3 className="font-display text-lg font-bold text-zinc-900">
-            Submitted Orders & Payment Verification Queue
-          </h3>
-          <span className="text-xs text-zinc-500 tabular-nums">{orders.length} total</span>
+        <div className="px-6 py-4 border-b border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-lg font-bold text-zinc-900">
+              All Payment Records &amp; Verification Queue
+            </h3>
+            <p className="text-xs text-zinc-500">{filteredOrders.length} of {orders.length} records shown</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Search ref, email, bank..."
+                className="pl-8 pr-3 py-1.5 text-xs border border-zinc-300 rounded-lg"
+              />
+            </div>
+            <select
+              value={orderFilter}
+              onChange={(e) => setOrderFilter(e.target.value as 'all' | Order['status'])}
+              className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg bg-white"
+            >
+              <option value="all">All Statuses</option>
+              <option value="awaiting_payment">Awaiting Payment</option>
+              <option value="pending_verification">Pending Verification</option>
+              <option value="verified">Verified</option>
+              <option value="completed">Completed</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
         </div>
-        {orders.length === 0 ? (
-          <p className="p-8 text-sm text-zinc-500">No customer orders submitted yet.</p>
+        {filteredOrders.length === 0 ? (
+          <p className="p-8 text-sm text-zinc-500">No matching payment records found.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -174,7 +250,7 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
-                {orders.map((o) => (
+                {filteredOrders.map((o) => (
                   <tr key={o.id} className="hover:bg-zinc-50/70">
                     <td className="px-5 py-3 font-mono text-xs font-semibold text-zinc-900">{o.paymentReference}</td>
                     <td className="px-5 py-3">
@@ -207,6 +283,13 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
                           <Download className="w-3.5 h-3.5" /> Receipt
                         </button>
                       )}
+                      <button
+                        onClick={() => deleteOrder(o)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:text-red-800 cursor-pointer"
+                        title="Delete payment record"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -217,17 +300,54 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
       </div>
 
       {/* Official Bank Account Configuration */}
-      <div className="bg-white rounded-xl border border-zinc-200 p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Landmark className="w-5 h-5 text-[#4C1D95]" />
-          <h3 className="font-display text-lg font-bold text-zinc-900">Official Pluracore Payment Accounts</h3>
+      <div className="bg-white rounded-xl border border-zinc-200 p-6 space-y-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Landmark className="w-5 h-5 text-[#4C1D95]" />
+            <h3 className="font-display text-lg font-bold text-zinc-900">
+              All Payment Accounts ({bankEdits.length})
+            </h3>
+          </div>
         </div>
         <p className="text-xs text-zinc-500">
-          Updates here immediately apply to Customer Portal bank checkout and generated PDF invoices.
+          Add, edit, activate/hide, or delete bank accounts shown during Customer Portal checkout and on generated PDF invoices.
         </p>
+
+        <form onSubmit={addBankAccount} className="p-4 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/50 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <input required placeholder="Bank Name (e.g. Zenith Bank)" value={newAcc.bankName} onChange={(e) => setNewAcc({ ...newAcc, bankName: e.target.value })} className="sm:col-span-3 px-3 py-2 text-xs bg-white border border-zinc-300 rounded-md" />
+          <input required placeholder="Account Name" value={newAcc.accountName} onChange={(e) => setNewAcc({ ...newAcc, accountName: e.target.value })} className="sm:col-span-3 px-3 py-2 text-xs bg-white border border-zinc-300 rounded-md" />
+          <input required placeholder="Account Number" value={newAcc.accountNumber} onChange={(e) => setNewAcc({ ...newAcc, accountNumber: e.target.value })} className="sm:col-span-2 px-3 py-2 text-xs font-mono bg-white border border-zinc-300 rounded-md" />
+          <input placeholder="Transfer note (optional)" value={newAcc.instructions} onChange={(e) => setNewAcc({ ...newAcc, instructions: e.target.value })} className="sm:col-span-2 px-3 py-2 text-xs bg-white border border-zinc-300 rounded-md" />
+          <button type="submit" className="sm:col-span-2 py-2 bg-[#4C1D95] text-white text-xs font-semibold rounded-md cursor-pointer inline-flex items-center justify-center gap-1">
+            <Plus className="w-3.5 h-3.5" /> Add Account
+          </button>
+        </form>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {bankEdits.map((acc, idx) => (
             <div key={acc.id} className="p-4 rounded-lg border border-zinc-200 bg-zinc-50 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={acc.active !== false}
+                    onChange={(e) => {
+                      const next = [...bankEdits];
+                      next[idx] = { ...acc, active: e.target.checked };
+                      setBankEdits(next);
+                    }}
+                  />
+                  Active
+                </label>
+                <button
+                  type="button"
+                  onClick={() => deleteBankAccount(acc)}
+                  className="text-red-600 hover:text-red-800 cursor-pointer p-1"
+                  title="Delete account"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
               <input
                 value={acc.bankName}
                 onChange={(e) => {
@@ -286,6 +406,19 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
               <div className="border border-zinc-200 rounded-lg overflow-hidden">
                 <img src={selectedOrder.evidenceUrl} alt="Submitted payment evidence" className="w-full max-h-72 object-contain bg-zinc-50" />
               </div>
+            )}
+            {selectedOrder.evidenceUrl && selectedOrder.evidenceUrl.startsWith('data:application/pdf') && (
+              <iframe src={selectedOrder.evidenceUrl} title="Payment proof PDF" className="w-full h-64 rounded-lg border border-zinc-200" />
+            )}
+            {selectedOrder.evidenceUrl && !selectedOrder.evidenceUrl.startsWith('data:') && (
+              <a
+                href={safeExternalUrl(selectedOrder.evidenceUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4C1D95] underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Open Submitted Payment Proof
+              </a>
             )}
 
             <div>

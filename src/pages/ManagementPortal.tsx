@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Mail,
   FileText,
+  ExternalLink,
 } from 'lucide-react';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -49,7 +50,7 @@ export const ManagementPortal: React.FC = () => {
     profile,
     firebaseUser,
     authReady,
-    isManagement,
+    isSuperAdmin,
     openAuthModal,
     logout,
     signInWithGoogle,
@@ -59,10 +60,13 @@ export const ManagementPortal: React.FC = () => {
     services,
     courses,
     extensions,
+    paymentAccounts,
+    navigate,
     notify,
   } = usePlatform();
 
   const [tab, setTab] = useState<MgmtTab>('overview');
+  const [pdfSub, setPdfSub] = useState<'library' | 'templates'>('library');
   const [orders, setOrders] = useState<Order[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
@@ -83,7 +87,7 @@ export const ManagementPortal: React.FC = () => {
   const [seeding, setSeeding] = useState(false);
 
   const loadAll = useCallback(async () => {
-    if (!firebaseUser || !isManagement) return;
+    if (!firebaseUser || !isSuperAdmin) return;
     setLoading(true);
     try {
       const [ordS, usrS, enrS, tskS, tktS, docS, audS, domS, clsS, subS, postS, msgS, annS, certS, mediaS, staffS] = await Promise.all([
@@ -129,13 +133,13 @@ export const ManagementPortal: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [firebaseUser, isManagement, notify]);
+  }, [firebaseUser, isSuperAdmin, notify]);
 
   useEffect(() => {
-    if (authReady && firebaseUser && isManagement) {
+    if (authReady && firebaseUser && isSuperAdmin) {
       loadAll();
     }
-  }, [authReady, firebaseUser, isManagement, loadAll]);
+  }, [authReady, firebaseUser, isSuperAdmin, loadAll]);
 
   if (!authReady) {
     return <div className="p-16 text-center text-sm text-zinc-500">Verifying executive credentials...</div>;
@@ -147,7 +151,7 @@ export const ManagementPortal: React.FC = () => {
       SUPER_ADMIN_EMAILS.includes(firebaseUser.email.toLowerCase())
   );
 
-  if (!firebaseUser || !profile || !isManagement) {
+  if (!firebaseUser || !profile || !isSuperAdmin) {
     if (isPendingDefaultMgmtEmail && firebaseUser) {
       return (
         <div className="max-w-lg mx-auto px-4 py-16 text-center">
@@ -215,21 +219,46 @@ export const ManagementPortal: React.FC = () => {
     return (
       <div className="max-w-lg mx-auto px-4 py-20 text-center">
         <ShieldCheck className="w-10 h-10 text-[#4C1D95] mx-auto mb-3" />
-        <h1 className="font-display text-2xl font-bold text-zinc-900">Management Control Centre</h1>
+        <h1 className="font-display text-2xl font-bold text-zinc-900">Super Admin Management Portal</h1>
         <p className="text-sm text-zinc-600 mt-2 mb-3">
-          This portal is strictly restricted to verified Pluracore Super Administrators and assigned Management accounts.
+          Access to the Management Portal is strictly restricted to Pluracore Super Administrators only.
         </p>
         <p className="text-xs text-zinc-500 mb-6">
-          Default Management accounts (Google or verified Email/Password):{' '}
-          <span className="font-medium text-zinc-800">Pluracorebusinesssolutions@gmail.com</span> &amp;{' '}
-          <span className="font-medium text-zinc-800">Aliyugentleahmed@gmail.com</span>.
+          Authorized Super Admin accounts (Google or verified Email/Password):{' '}
+          <span className="font-medium text-zinc-800">Aliyugentleahmed@gmail.com</span> &amp;{' '}
+          <span className="font-medium text-zinc-800">Pluracorebusinesssolutions@gmail.com</span>.
         </p>
-        <button
-          onClick={() => openAuthModal('management', 'login')}
-          className="px-6 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg cursor-pointer"
-        >
-          Management Sign In (Google / Email)
-        </button>
+        {firebaseUser ? (
+          <div className="space-y-3">
+            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+              Signed in as <strong>{firebaseUser.email || 'Unknown account'}</strong>, which is not authorized to open the Management Portal.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                onClick={async () => {
+                  await logout();
+                  openAuthModal('management', 'login');
+                }}
+                className="px-5 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg cursor-pointer"
+              >
+                Switch to Super Admin Account
+              </button>
+              <button
+                onClick={() => navigate('home')}
+                className="px-4 py-2.5 border border-zinc-300 text-zinc-700 text-sm font-semibold rounded-lg cursor-pointer"
+              >
+                Back to Home
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => openAuthModal('management', 'login')}
+            className="px-6 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg cursor-pointer"
+          >
+            Super Admin Sign In (Google / Email)
+          </button>
+        )}
       </div>
     );
   }
@@ -239,6 +268,7 @@ export const ManagementPortal: React.FC = () => {
     .reduce((s, o) => s + o.totalAmount, 0);
   const pendingVerifications = orders.filter((o) => o.status === 'pending_verification').length;
   const pendingApprovals = enrollments.filter((e) => e.status === 'pending_approval').length;
+  const pendingStaffApprovals = staffProfiles.filter((s) => s.status === 'pending_approval').length;
   const openTickets = tickets.filter((t) => t.status === 'open').length;
 
   const handleSeed = async () => {
@@ -257,7 +287,7 @@ export const ManagementPortal: React.FC = () => {
     { id: 'editor', label: 'Visual Website Editor', icon: Paintbrush },
     { id: 'payments', label: `Payments & Orders${pendingVerifications ? ` (${pendingVerifications})` : ''}`, icon: CreditCard },
     { id: 'catalog', label: 'Domains, Services & Academy', icon: Layers },
-    { id: 'pdf_templates', label: 'PDF Library & Templates', icon: FileText },
+    { id: 'pdf_templates', label: 'Certs, Transcripts & PDFs', icon: FileText },
     { id: 'people', label: 'Users, Staff & Tools', icon: Users },
   ];
 
@@ -341,6 +371,12 @@ export const ManagementPortal: React.FC = () => {
                     </p>
                   </div>
                   <div className="bg-white rounded-xl border border-zinc-200 p-5">
+                    <p className="text-xs text-zinc-500">Staff Approvals Pending</p>
+                    <p className="font-mono text-2xl font-bold text-amber-700 mt-1 tabular-nums">
+                      {pendingStaffApprovals}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-zinc-200 p-5">
                     <p className="text-xs text-zinc-500">Open Enquiries</p>
                     <p className="font-mono text-2xl font-bold text-zinc-900 mt-1 tabular-nums">
                       {openTickets}
@@ -348,11 +384,40 @@ export const ManagementPortal: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Direct Super Admin Portal Launcher */}
+                <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-base font-bold text-zinc-900">Direct Portal Access Hub</h2>
+                    <span className="text-[11px] font-semibold text-[#4C1D95]">Super Admin Full Access</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                    {[
+                      { label: 'Public Home', route: 'home' as const },
+                      { label: 'Domains', route: 'domains' as const },
+                      { label: 'Services', route: 'services' as const },
+                      { label: 'Academy', route: 'academy' as const },
+                      { label: 'Student Portal', route: 'student-portal' as const },
+                      { label: 'Staff Portal', route: 'staff-portal' as const },
+                      { label: 'Customer Portal', route: 'customer-portal' as const },
+                    ].map((p) => (
+                      <button
+                        key={p.route}
+                        type="button"
+                        onClick={() => navigate(p.route)}
+                        className="px-3 py-2 rounded-lg border border-zinc-200 bg-zinc-50 hover:border-[#4C1D95] hover:bg-[#F5F3FF] text-xs font-semibold text-zinc-800 hover:text-[#4C1D95] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <span className="truncate">{p.label}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="bg-white rounded-xl border border-zinc-200 p-6">
                   <h2 className="font-display text-lg font-bold text-zinc-900 mb-3">
                     Platform Configuration Snapshot
                   </h2>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-sm">
                     <div className="p-3.5 rounded-lg bg-zinc-50 border border-zinc-200">
                       <p className="text-xs text-zinc-500">Domain Extensions</p>
                       <p className="font-mono text-xl font-bold text-zinc-900 tabular-nums">{extensions.length}</p>
@@ -368,6 +433,14 @@ export const ManagementPortal: React.FC = () => {
                     <div className="p-3.5 rounded-lg bg-zinc-50 border border-zinc-200">
                       <p className="text-xs text-zinc-500">Registered Users</p>
                       <p className="font-mono text-xl font-bold text-zinc-900 tabular-nums">{users.length}</p>
+                    </div>
+                    <div className="p-3.5 rounded-lg bg-zinc-50 border border-zinc-200">
+                      <p className="text-xs text-zinc-500">Payment Accounts</p>
+                      <p className="font-mono text-xl font-bold text-zinc-900 tabular-nums">{paymentAccounts.length}</p>
+                    </div>
+                    <div className="p-3.5 rounded-lg bg-zinc-50 border border-zinc-200">
+                      <p className="text-xs text-zinc-500">Library Uploads</p>
+                      <p className="font-mono text-xl font-bold text-zinc-900 tabular-nums">{mediaAssets.length}</p>
                     </div>
                   </div>
                   <p className="text-xs text-zinc-500 mt-4 leading-relaxed">
@@ -398,18 +471,31 @@ export const ManagementPortal: React.FC = () => {
                     <p className="text-xs text-zinc-500 mt-1">Grant access to 50-page textbooks and certificates.</p>
                   </button>
                   <button
-                    onClick={() => setTab('pdf_templates')}
+                    onClick={() => {
+                      setPdfSub('templates');
+                      setTab('pdf_templates');
+                    }}
+                    className="p-5 bg-[#F5F3FF] rounded-xl border border-[#4C1D95]/30 hover:border-[#4C1D95] text-left cursor-pointer"
+                  >
+                    <p className="font-display font-bold text-[#2E1065]">Generate Certs &amp; Transcripts</p>
+                    <p className="text-xs text-zinc-600 mt-1">Issue Transcript, Participation &amp; Completion PDFs anytime with QR authentication barcodes.</p>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setPdfSub('library');
+                      setTab('pdf_templates');
+                    }}
                     className="p-5 bg-white rounded-xl border border-zinc-200 hover:border-[#4C1D95] text-left cursor-pointer"
                   >
-                    <p className="font-display font-bold text-zinc-900">PDF Library & Templates</p>
-                    <p className="text-xs text-zinc-500 mt-1">View/download all site PDFs and edit certificate & transcript templates.</p>
+                    <p className="font-display font-bold text-zinc-900">PDF Library &amp; Templates</p>
+                    <p className="text-xs text-zinc-500 mt-1">View/download all site PDFs and edit certificate &amp; transcript templates.</p>
                   </button>
                   <button
                     onClick={() => setTab('comms')}
                     className="p-5 bg-white rounded-xl border border-zinc-200 hover:border-[#4C1D95] text-left cursor-pointer"
                   >
-                    <p className="font-display font-bold text-zinc-900">Email & WhatsApp Desk</p>
-                    <p className="text-xs text-zinc-500 mt-1">Read & reply to direct emails and WhatsApp widget messages.</p>
+                    <p className="font-display font-bold text-zinc-900">Email &amp; WhatsApp Desk</p>
+                    <p className="text-xs text-zinc-500 mt-1">Read &amp; reply to direct emails and WhatsApp widget messages.</p>
                   </button>
                 </div>
               </div>
@@ -437,6 +523,7 @@ export const ManagementPortal: React.FC = () => {
                 certificates={certificates}
                 businessDocs={businessDocs}
                 mediaAssets={mediaAssets}
+                initialSub={pdfSub}
                 onRefresh={loadAll}
               />
             )}

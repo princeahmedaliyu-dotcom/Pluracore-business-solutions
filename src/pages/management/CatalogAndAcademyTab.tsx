@@ -293,9 +293,26 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
 
   const updateDomainRecordStatus = async (rec: DomainRecord, status: DomainRecord['status']) => {
     await updateDoc(doc(db, 'domainRecords', rec.id), { status });
+    if (status === 'active' && rec.userId && rec.userId !== 'pending-email-claim') {
+      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
+        userId: rec.userId,
+        title: `Custom Domain Active: ${rec.domainName}`,
+        body: `Your purchased domain ${rec.domainName} is now active and ready. Open Customer Portal → My Domains to view nameservers and DNS/control panel details.`,
+        type: 'domain',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
     await logAudit('DOMAIN_RECORD_UPDATED', rec.domainName, `Status -> ${status}`);
     await onRefresh();
     notify(`${rec.domainName} marked ${formatStatusLabel(status)}.`, 'success');
+  };
+
+  const deleteDomainRecord = async (rec: DomainRecord) => {
+    await deleteDoc(doc(db, 'domainRecords', rec.id));
+    await logAudit('DOMAIN_RECORD_DELETED', rec.domainName, rec.ownerEmail || rec.userId);
+    await onRefresh();
+    notify(`Removed domain record ${rec.domainName}.`, 'info');
   };
 
   const handleGrantDomainAccess = async (e: React.FormEvent) => {
@@ -374,9 +391,19 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
       accessNotes: (editDomainAccess.accessNotes || '').trim(),
       status: editDomainAccess.status,
     });
+    if (editDomainAccess.userId && editDomainAccess.userId !== 'pending-email-claim') {
+      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
+        userId: editDomainAccess.userId,
+        title: `Domain Delivery Updated: ${editDomainAccess.domainName}`,
+        body: `Your custom domain ${editDomainAccess.domainName} (${formatStatusLabel(editDomainAccess.status)}) configuration has been updated. Open Customer Portal → My Domains to view DNS/nameservers and access notes.`,
+        type: 'domain',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+    }
     await onRefresh();
     setEditDomainAccess(null);
-    notify('Domain access configuration saved.', 'success');
+    notify('Custom domain delivered & saved. Customer has been notified.', 'success');
   };
 
   const saveServiceToolkit = async (e: React.FormEvent) => {
@@ -844,8 +871,8 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
   };
 
   const issueCertificate = async (enr: Enrollment, certType: 'completion' | 'participation' = 'completion') => {
-    const certId = makeSafeId('cert');
     const certNumber = generateCertificateNumber();
+    const certId = certNumber;
     const score = Number(enrDrafts[enr.id]?.score ?? enr.examScore ?? 0);
     const course = courses.find((c) => c.id === enr.courseId);
     const cert = {
@@ -1273,13 +1300,19 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
                             <option value="renewal_due">Renewal Due</option>
                           </select>
                         </td>
-                        <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
+                        <td className="px-5 py-3 text-right space-x-1.5 whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setEditDomainAccess(rec)}
+                            onClick={() =>
+                              setEditDomainAccess({
+                                ...rec,
+                                status: rec.status === 'pending_registrar' || rec.status === 'pending_payment' ? 'active' : rec.status,
+                                nameservers: rec.nameservers || 'ns1.pluracore.com, ns2.pluracore.com',
+                              })
+                            }
                             className="px-2.5 py-1 text-xs font-semibold text-[#4C1D95] border border-[#DDD6FE] rounded-md cursor-pointer"
                           >
-                            Manage
+                            {rec.status === 'pending_registrar' || rec.status === 'pending_payment' ? 'Deliver' : 'Manage'}
                           </button>
                           <button
                             type="button"
@@ -1287,10 +1320,18 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
                             className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
                               rec.revoked
                                 ? 'bg-emerald-700 text-white'
-                                : 'bg-red-50 text-red-700 border border-red-200'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
                             }`}
                           >
                             {rec.revoked ? 'Restore' : 'Revoke'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteDomainRecord(rec)}
+                            className="px-2 py-1 text-xs font-semibold text-red-700 border border-red-200 hover:bg-red-50 rounded-md cursor-pointer"
+                            title="Delete domain record"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 inline" />
                           </button>
                         </td>
                       </tr>

@@ -24,7 +24,11 @@ service cloud.firestore {
     }
 
     function isVerifiedEmail() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string;
     }
 
     function isOwner(uid) {
@@ -186,7 +190,7 @@ service cloud.firestore {
       allow get: if isValidId(staffKey) && (
         isStaffOrMgmt() ||
         (isSignedIn() && (
-          staffKey == emailKey(request.auth.token.email) ||
+          (('email' in request.auth.token) && request.auth.token.email is string && staffKey == emailKey(request.auth.token.email)) ||
           (resource != null && resource.data.linkedUid == request.auth.uid)
         ))
       );
@@ -195,6 +199,7 @@ service cloud.firestore {
         isManagement() ||
         (
           isSignedIn() &&
+          ('email' in request.auth.token) && request.auth.token.email is string &&
           staffKey == emailKey(request.auth.token.email) &&
           incoming().status == 'pending_approval' &&
           incoming().role in ['staff', 'instructor'] &&
@@ -354,7 +359,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['selectedBankId', 'selectedBankName', 'selectedAccountNumber', 'evidenceName', 'evidenceUrl', 'paymentNote', 'status', 'updatedAt'])
         )
       );
-      allow delete: if isValidId(orderId) && isSuperAdmin();
+      allow delete: if isValidId(orderId) && isManagement();
     }
 
     // Domain Records (owner by UID or verified assigned email, or management)

@@ -538,16 +538,19 @@ export const HomePage: React.FC = () => {
   };
 
   const defaultOrder = ['hero', 'domains', 'videos', 'services', 'products', 'academy', 'testimonials'];
+  const hiddenSet = new Set(settings.hiddenSections || []);
   const configuredOrder = (settings.heroSectionOrder && settings.heroSectionOrder.length > 0)
     ? settings.heroSectionOrder
     : defaultOrder;
-  const fullOrder = Array.from(new Set([...configuredOrder, ...defaultOrder])).filter((k) => Boolean(sectionMap[k]));
+  const fullOrder = Array.from(new Set([...configuredOrder, ...defaultOrder]))
+    .filter((k) => Boolean(sectionMap[k]) && !hiddenSet.has(k));
 
   return (
     <div className="bg-[#FAFAFC]">
       {fullOrder.map((key) => sectionMap[key])}
 
       {/* Portal Ecosystem Overview */}
+      {!hiddenSet.has('portals') && (
       <section className="bg-white border-t border-zinc-200 py-14">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -593,8 +596,10 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </section>
+      )}
 
       {/* Visitors Direct Email & WhatsApp Desk */}
+      {!hiddenSet.has('contact') && (
       <section className="py-16 bg-[#FAFAFC] border-t border-zinc-200/80">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           <DirectContactDesk
@@ -605,6 +610,7 @@ export const HomePage: React.FC = () => {
           />
         </div>
       </section>
+      )}
 
       {/* Promotional Video Modal */}
       <Modal

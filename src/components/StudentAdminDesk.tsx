@@ -262,8 +262,8 @@ export const StudentAdminDesk: React.FC<Props> = ({
     setBusyId(`cert-${certType}-${enr.id}`);
     try {
       const course = courses.find((c) => c.id === enr.courseId);
-      const certId = makeSafeId('cert');
       const certNumber = generateCertificateNumber();
+      const certId = certNumber;
       const grade =
         certType === 'participation'
           ? 'Active Participant'

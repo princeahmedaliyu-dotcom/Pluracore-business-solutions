@@ -143,6 +143,7 @@ export interface SiteSettings {
   heroDescription: string;
   heroImageUrl: string;
   heroSectionOrder: string[];
+  hiddenSections?: string[];
   aboutOverview: string;
   aboutMission: string;
   aboutVision: string;

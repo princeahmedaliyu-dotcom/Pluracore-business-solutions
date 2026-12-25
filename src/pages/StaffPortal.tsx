@@ -1066,8 +1066,8 @@ export const StaffPortal: React.FC = () => {
   };
 
   const issueCertificate = async (enr: Enrollment, certType: 'completion' | 'participation') => {
-    const certId = makeSafeId('cert');
     const certNumber = generateCertificateNumber();
+    const certId = certNumber;
     const score = Number(enrDrafts[enr.id]?.score ?? enr.examScore ?? 0);
     const course = courses.find((c) => c.id === enr.courseId);
     const cert = {

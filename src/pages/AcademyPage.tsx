@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { BookOpen, Search, Award, CheckCircle2, Clock, GraduationCap, ShieldCheck } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BookOpen, Search, Award, CheckCircle2, Clock, GraduationCap, ShieldCheck, QrCode, XCircle } from 'lucide-react';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { usePlatform } from '../context/PlatformContext';
 import { Modal } from '../components/BrandUI';
@@ -18,7 +18,7 @@ interface AcademyPageProps {
 }
 
 export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses' }) => {
-  const { courses, settings, addToCart, openAuthModal, profile, notify, navigate } = usePlatform();
+  const { courses, settings, addToCart, openAuthModal, profile, notify, navigate, isStaff, isManagement } = usePlatform();
   const [activeTab, setActiveTab] = useState<AcademyTab>(initialTab);
   const [category, setCategory] = useState('All');
   const [search, setSearch] = useState('');
@@ -28,8 +28,9 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
   const [verifyingCert, setVerifyingCert] = useState(false);
   const [regModalOpen, setRegModalOpen] = useState(false);
   const [regCourseId, setRegCourseId] = useState<string | undefined>(undefined);
+  const verifyCardRef = useRef<HTMLDivElement | null>(null);
 
-  React.useEffect(() => {
+  useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
 
@@ -61,24 +62,66 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
     });
   };
 
+  const verifyCertificateByCode = useCallback(
+    async (rawCode: string, scrollIntoView = false) => {
+      const clean = rawCode.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!clean) return;
+      setCertInput(clean);
+      setActiveTab('courses');
+      setVerifyingCert(true);
+      setCertResult(null);
+      if (scrollIntoView) {
+        window.setTimeout(() => {
+          verifyCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }
+      try {
+        const snap = await getDoc(doc(db, 'certificates', clean));
+        if (snap.exists()) {
+          setCertResult({ id: snap.id, ...(snap.data() as Omit<Certificate, 'id'>) });
+          return;
+        }
+        // Fallback lookup by certificateNumber for signed-in staff/management verifying legacy records
+        if (isStaff || isManagement) {
+          const qSnap = await getDocs(
+            query(collection(db, 'certificates'), where('certificateNumber', '==', clean), limit(1))
+          );
+          if (!qSnap.empty) {
+            const d = qSnap.docs[0];
+            setCertResult({ id: d.id, ...(d.data() as Omit<Certificate, 'id'>) });
+            return;
+          }
+        }
+        setCertResult('not_found');
+      } catch {
+        setCertResult('not_found');
+      } finally {
+        setVerifyingCert(false);
+      }
+    },
+    [isStaff, isManagement]
+  );
+
+  // Auto-authenticate when a QR code / barcode URL (#/academy?verify=...) is scanned or opened
+  useEffect(() => {
+    const checkVerifyParam = () => {
+      const hash = window.location.hash || '';
+      const qIdx = hash.indexOf('?');
+      if (qIdx === -1) return;
+      const params = new URLSearchParams(hash.slice(qIdx + 1));
+      const code = params.get('verify');
+      if (code) {
+        void verifyCertificateByCode(code, true);
+      }
+    };
+    checkVerifyParam();
+    window.addEventListener('hashchange', checkVerifyParam);
+    return () => window.removeEventListener('hashchange', checkVerifyParam);
+  }, [verifyCertificateByCode]);
+
   const verifyCertificate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = certInput.trim().replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!clean) return;
-    setVerifyingCert(true);
-    setCertResult(null);
-    try {
-      const snap = await getDoc(doc(db, 'certificates', clean));
-      if (snap.exists()) {
-        setCertResult({ id: snap.id, ...(snap.data() as Omit<Certificate, 'id'>) });
-      } else {
-        setCertResult('not_found');
-      }
-    } catch {
-      setCertResult('not_found');
-    } finally {
-      setVerifyingCert(false);
-    }
+    await verifyCertificateByCode(certInput, false);
   };
 
   const switchTab = (tab: AcademyTab) => {
@@ -258,19 +301,19 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
           ))}
         </div>
 
-        {/* Certificate Verification Widget */}
-        <div className="bg-white rounded-xl border border-zinc-200 p-6 sm:p-8">
+        {/* Certificate & Transcript Barcode Authentication Registry */}
+        <div ref={verifyCardRef} className="bg-white rounded-xl border border-[#DDD6FE] p-6 sm:p-8 shadow-sm">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="max-w-xl">
               <div className="flex items-center gap-2 text-[#4C1D95] font-semibold text-xs mb-2">
-                <ShieldCheck className="w-4 h-4" />
-                Public Verification Registry
+                <QrCode className="w-4 h-4" />
+                Academic Management Barcode Authentication Registry
               </div>
               <h2 className="font-display text-xl font-bold text-zinc-900">
-                Verify a Pluracore Certificate
+                Authenticate a Certificate or Transcript
               </h2>
               <p className="text-sm text-zinc-600 mt-1">
-                Employers and institutions may enter an official certificate ID to confirm graduate completion.
+                Scan the QR barcode printed on any Pluracore certificate or academic transcript — or enter its authentication code below to confirm official issuance.
               </p>
             </div>
             <form onSubmit={verifyCertificate} className="flex gap-2 w-full lg:w-auto">
@@ -278,33 +321,78 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
                 type="text"
                 value={certInput}
                 onChange={(e) => setCertInput(e.target.value)}
-                placeholder="e.g. cert-..."
-                className="flex-1 lg:w-64 px-3.5 py-2.5 text-sm border border-zinc-300 rounded-lg font-mono"
+                placeholder="e.g. PLR-ACAD-2026-123456"
+                className="flex-1 lg:w-72 px-3.5 py-2.5 text-sm border border-zinc-300 rounded-lg font-mono"
               />
               <button
                 type="submit"
                 disabled={verifyingCert}
-                className="px-5 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+                className="px-5 py-2.5 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-sm font-semibold rounded-lg cursor-pointer disabled:opacity-60"
               >
-                {verifyingCert ? 'Checking...' : 'Verify'}
+                {verifyingCert ? 'Checking...' : 'Authenticate'}
               </button>
             </form>
           </div>
           {certResult === 'not_found' && (
-            <p className="mt-4 text-sm text-red-700 font-medium">
-              No matching issued certificate was found for that ID.
-            </p>
+            <div className="mt-5 p-4 rounded-lg bg-red-50 border border-red-200 flex items-start gap-3">
+              <XCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+              <div className="text-sm text-red-900">
+                <p className="font-bold">Unverified Credential</p>
+                <p className="mt-0.5">
+                  No issued certificate or transcript record matched <span className="font-mono font-semibold">{certInput}</span>. Confirm the code matches the printed document or contact Pluracore Academic Management.
+                </p>
+              </div>
+            </div>
           )}
           {certResult && certResult !== 'not_found' && (
-            <div className="mt-5 p-4 rounded-lg bg-emerald-50 border border-emerald-200 flex items-start gap-3">
-              <Award className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-              <div className="text-sm text-emerald-900">
-                <p className="font-bold">Verified Certificate — {certResult.certificateNumber}</p>
-                <p className="mt-0.5">
-                  Awarded to <strong>{certResult.studentName}</strong> for{' '}
-                  <strong>{certResult.courseTitle}</strong> ({certResult.grade}) on{' '}
-                  {formatDate(certResult.issuedAt)}.
-                </p>
+            <div className="mt-5 p-5 rounded-xl bg-emerald-50 border border-emerald-300 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                      Authentic · Verified by Academic Management
+                    </p>
+                    <p className="font-display text-lg font-bold text-emerald-950">
+                      {certResult.certificateType === 'participation'
+                        ? 'Certificate of Participation'
+                        : 'Certificate of Completion'}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-mono text-xs font-bold px-3 py-1 rounded-md bg-white border border-emerald-300 text-emerald-900">
+                  {certResult.certificateNumber}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm text-emerald-950 bg-white/80 rounded-lg p-4 border border-emerald-200">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Recipient</p>
+                  <p className="font-bold">{certResult.studentName}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Programme / Course</p>
+                  <p className="font-bold">{certResult.courseTitle}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Standing / Grade</p>
+                  <p className="font-semibold">{certResult.grade}</p>
+                </div>
+                {certResult.studentIdCode && (
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Student ID</p>
+                    <p className="font-mono font-semibold">{certResult.studentIdCode}</p>
+                  </div>
+                )}
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Date Issued</p>
+                  <p className="font-semibold">{formatDate(certResult.issuedAt)}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Issued By</p>
+                  <p className="font-semibold">{certResult.issuedBy || 'Academic Director'}</p>
+                </div>
               </div>
             </div>
           )}
