@@ -45,7 +45,7 @@ import {
   downloadServiceDeliveryKitPdf,
   downloadTranscriptPdf,
 } from '../../lib/pdfGenerator';
-import { DEFAULT_BOOK_AUTHOR } from '../../data/defaults';
+import { DEFAULT_BOOK_AUTHOR, DEFAULT_LEAD_INSTRUCTOR, DEFAULT_LEAD_INSTRUCTOR_TITLE } from '../../data/defaults';
 import {
   assignStaffToCourse,
   removeCoursePeer,
@@ -149,7 +149,7 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
   const [editProd, setEditProd] = useState<ProductItem | null>(null);
   const [kitProd, setKitProd] = useState<ProductItem | null>(null);
 
-  const [newCourse, setNewCourse] = useState({ title: '', category: 'Software & Engineering', duration: '8 Weeks', fee: 65000, instructorName: 'Pluracore Faculty', bookAuthor: DEFAULT_BOOK_AUTHOR, summary: '' });
+  const [newCourse, setNewCourse] = useState({ title: '', category: 'Software & Engineering', duration: '8 Weeks', fee: 65000, instructorName: DEFAULT_LEAD_INSTRUCTOR, bookAuthor: DEFAULT_BOOK_AUTHOR, summary: '' });
   const [editCourse, setEditCourse] = useState<Course | null>(null);
   const [generatingOutline, setGeneratingOutline] = useState(false);
   const [syncingPeers, setSyncingPeers] = useState(false);
@@ -518,15 +518,15 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
         summary: `Applied topics, tutorial steps, and exercises for ${newCourse.title.trim()}.`,
         durationMinutes: 60,
       })),
-      instructorName: newCourse.instructorName.trim(),
-      instructorTitle: 'Academy Faculty',
+      instructorName: newCourse.instructorName.trim() || DEFAULT_LEAD_INSTRUCTOR,
+      instructorTitle: DEFAULT_LEAD_INSTRUCTOR_TITLE,
       bookAuthor: newCourse.bookAuthor.trim() || DEFAULT_BOOK_AUTHOR,
       textbookPages: 50,
       published: true,
     };
     await setDoc(doc(db, 'courses', id), crs);
     await refreshPublicData();
-    setNewCourse({ title: '', category: 'Software & Engineering', duration: '8 Weeks', fee: 65000, instructorName: 'Pluracore Faculty', bookAuthor: DEFAULT_BOOK_AUTHOR, summary: '' });
+    setNewCourse({ title: '', category: 'Software & Engineering', duration: '8 Weeks', fee: 65000, instructorName: DEFAULT_LEAD_INSTRUCTOR, bookAuthor: DEFAULT_BOOK_AUTHOR, summary: '' });
     notify(`Course "${crs.title}" added to academy.`, 'success');
   };
 
@@ -652,7 +652,7 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
       courseId: course.id,
       courseTitle: course.title,
       title: mgmtClass.title.trim(),
-      instructorName: profile?.fullName || course.instructorName || 'Pluracore Faculty',
+      instructorName: profile?.fullName || course.instructorName || DEFAULT_LEAD_INSTRUCTOR,
       platform: mgmtClass.platform,
       meetingUrl,
       scheduledAt: mgmtClass.scheduledAt,
@@ -893,7 +893,7 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
             : score >= 70
               ? 'Merit'
               : 'Pass',
-      issuedBy: profile?.fullName || 'Academic Director',
+      issuedBy: profile?.fullName || 'Aliyu Gentle Ahmed',
       issuedAt: new Date().toISOString(),
     };
     await setDoc(doc(db, 'certificates', certId), cert);

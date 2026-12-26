@@ -81,8 +81,10 @@ interface PlatformContextValue {
   firebaseUser: User | null;
   profile: UserProfile | null;
   isSuperAdmin: boolean;
+  isSuperAdminEmail: boolean;
   isManagement: boolean;
   isStaff: boolean;
+  isApprovedStaff: boolean;
   isInstructor: boolean;
   settings: SiteSettings;
   pages: SitePage[];
@@ -147,9 +149,30 @@ function parseHash(): { route: AppRoute; slug: string | null } {
     : { route: 'home', slug: null };
 }
 
+function getAuthEmail(user: User | null | undefined, fallbackEmail?: string | null): string | null {
+  if (!user) return null;
+  const direct = user.email?.trim();
+  if (direct) return direct;
+  const fromProvider = user.providerData?.find((p) => p?.email?.trim())?.email?.trim();
+  if (fromProvider) return fromProvider;
+  const fromFallback = fallbackEmail?.trim();
+  if (fromFallback) return fromFallback;
+  return null;
+}
+
+function isGoogleLinked(user: User | null | undefined): boolean {
+  if (!user) return false;
+  return Boolean(user.providerData?.some((p) => p?.providerId === 'google.com'));
+}
+
+function isEmailSuperAdminMatch(email?: string | null): boolean {
+  if (!email) return false;
+  return SUPER_ADMIN_EMAILS.includes(email.trim().toLowerCase());
+}
+
 function isEmailSuperAdmin(email?: string | null, verified?: boolean): boolean {
   if (!email || !verified) return false;
-  return SUPER_ADMIN_EMAILS.includes(email.toLowerCase());
+  return isEmailSuperAdminMatch(email);
 }
 
 export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -341,14 +364,29 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const ensureUserProfile = useCallback(
     async (user: User, intendedRole: 'customer' | 'student' = 'customer', extra?: Partial<UserProfile>): Promise<UserProfile> => {
       const userRef = doc(db, 'users', user.uid);
-      const isBootstrapAdmin = isEmailSuperAdmin(user.email, user.emailVerified);
+      const resolvedAuthEmail = getAuthEmail(user, extra?.email);
+      const trustedVerified = Boolean(user.emailVerified || isGoogleLinked(user));
+      const isBootstrapAdmin = isEmailSuperAdmin(resolvedAuthEmail, trustedVerified);
       const now = new Date().toISOString();
+
+      if (isBootstrapAdmin) {
+        setDoc(
+          doc(db, 'admins', user.uid),
+          {
+            uid: user.uid,
+            email: resolvedAuthEmail || '',
+            role: 'super_admin',
+            updatedAt: now,
+          },
+          { merge: true }
+        ).catch(() => null);
+      }
 
       // Check for a Management-created staff directory profile matching this verified email
       let staffInvite: StaffDirectoryRecord | null = null;
-      if (user.email && user.emailVerified && !isBootstrapAdmin) {
+      if (resolvedAuthEmail && trustedVerified && !isBootstrapAdmin) {
         try {
-          const staffSnap = await getDoc(doc(db, 'staffProfiles', makeStaffEmailKey(user.email)));
+          const staffSnap = await getDoc(doc(db, 'staffProfiles', makeStaffEmailKey(resolvedAuthEmail)));
           if (staffSnap.exists()) {
             const candidate = staffSnap.data() as StaffDirectoryRecord;
             if (
@@ -398,12 +436,23 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ? staffInvite.role
               : data.role;
 
-          if (isBootstrapAdmin && data.role !== 'super_admin') {
-            await updateDoc(userRef, {
+          if (isBootstrapAdmin && (data.role !== 'super_admin' || (!data.email && resolvedAuthEmail))) {
+            try {
+              await updateDoc(userRef, {
+                role: 'super_admin',
+                ...(resolvedAuthEmail ? { email: resolvedAuthEmail } : {}),
+                emailVerified: trustedVerified,
+                updatedAt: now,
+              });
+            } catch {
+              // Token claim may still be refreshing; return super_admin in memory so user lands in Management Portal
+            }
+            return {
+              ...data,
+              email: data.email || resolvedAuthEmail || '',
               role: 'super_admin',
-              emailVerified: user.emailVerified,
-              updatedAt: now,
-            });
+              emailVerified: trustedVerified,
+            };
           } else if (
             staffInvite &&
             data.role !== 'super_admin' &&
@@ -411,12 +460,17 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ) {
             await updateDoc(userRef, {
               ...staffFields,
-              emailVerified: user.emailVerified,
+              emailVerified: trustedVerified,
               updatedAt: now,
             });
-            return { ...data, ...staffFields, role: resolvedRole, emailVerified: user.emailVerified };
+            return { ...data, ...staffFields, role: resolvedRole, emailVerified: trustedVerified };
           }
-          return { ...data, role: resolvedRole, emailVerified: user.emailVerified };
+          return {
+            ...data,
+            email: data.email || resolvedAuthEmail || '',
+            role: resolvedRole,
+            emailVerified: trustedVerified,
+          };
         }
       } catch (readErr) {
         // Never fall through to setDoc on a read failure: if the document already exists,
@@ -445,8 +499,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
       }
 
-      const resolvedEmail =
-        user.email || user.providerData?.find((p) => p.email)?.email || extra?.email || '';
+      const resolvedEmail = resolvedAuthEmail || '';
       const newProfile: UserProfile = {
         uid: user.uid,
         fullName:
@@ -461,7 +514,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         selectedCourseId: extra?.selectedCourseId || '',
         studentApproved: false,
         suspended: false,
-        emailVerified: user.emailVerified,
+        emailVerified: trustedVerified,
         createdAt: now,
         updatedAt: now,
         ...(staffInvite ? staffFields : {}),
@@ -491,16 +544,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return unsub;
   }, [ensureUserProfile, refreshPaymentAccounts]);
 
-  const effectiveAuthEmail =
-    firebaseUser?.email ||
-    firebaseUser?.providerData?.find((p) => p?.email)?.email ||
-    null;
+  const effectiveAuthEmail = getAuthEmail(firebaseUser, profile?.email);
+  const isSuperAdminEmail = Boolean(firebaseUser && isEmailSuperAdminMatch(effectiveAuthEmail));
   const isSuperAdmin = Boolean(
-    firebaseUser && isEmailSuperAdmin(effectiveAuthEmail, firebaseUser.emailVerified)
+    firebaseUser &&
+      (isEmailSuperAdmin(effectiveAuthEmail, Boolean(firebaseUser.emailVerified || isGoogleLinked(firebaseUser))) ||
+        (profile?.role === 'super_admin' && isSuperAdminEmail))
   );
   const isManagement = isSuperAdmin || profile?.role === 'management';
   const isInstructor = isManagement || profile?.role === 'instructor';
   const isStaff = isManagement || profile?.role === 'staff' || profile?.role === 'instructor';
+  const isApprovedStaff = Boolean(
+    isManagement ||
+      (isStaff &&
+        !profile?.suspended &&
+        profile?.staffStatus !== 'pending_approval' &&
+        profile?.staffStatus !== 'rejected' &&
+        profile?.staffStatus !== 'suspended' &&
+        (profile?.staffStatus === 'active' || Boolean(profile?.staffId)))
+  );
 
   const openAuthModal = useCallback(
     (
@@ -519,7 +581,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const signInWithGoogle = useCallback(
     async (intendedRole: 'customer' | 'student' = 'customer') => {
       const cred = await signInWithPopup(auth, googleProvider);
-      const p = await ensureUserProfile(cred.user, intendedRole);
+      try {
+        await cred.user.reload();
+        await cred.user.getIdToken(true);
+      } catch {
+        // Proceed with credential user if reload fails transiently
+      }
+      const activeUser = auth.currentUser || cred.user;
+      setFirebaseUser(activeUser);
+      const p = await ensureUserProfile(activeUser, intendedRole);
       setProfile(p);
       setAuthModalOpen(false);
       await refreshPaymentAccounts();
@@ -545,7 +615,15 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         resolvedEmail = String(idxSnap.data().email).trim().toLowerCase();
       }
       const cred = await signInWithEmailAndPassword(auth, resolvedEmail, password);
-      const p = await ensureUserProfile(cred.user);
+      try {
+        await cred.user.reload();
+        await cred.user.getIdToken(true);
+      } catch {
+        // Proceed with credential user if reload fails transiently
+      }
+      const activeUser = auth.currentUser || cred.user;
+      setFirebaseUser(activeUser);
+      const p = await ensureUserProfile(activeUser);
       setProfile(p);
       setAuthModalOpen(false);
       await refreshPaymentAccounts();
@@ -780,8 +858,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         firebaseUser,
         profile,
         isSuperAdmin,
+        isSuperAdminEmail,
         isManagement,
         isStaff,
+        isApprovedStaff,
         isInstructor,
         settings,
         pages,

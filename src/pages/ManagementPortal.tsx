@@ -12,6 +12,8 @@ import {
   Mail,
   FileText,
   ExternalLink,
+  FolderOpen,
+  Wrench,
 } from 'lucide-react';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -29,6 +31,7 @@ import {
   DomainRecord,
   Enrollment,
   ForumPost,
+  LibraryResource,
   MediaAsset,
   Order,
   StaffDirectoryRecord,
@@ -42,8 +45,10 @@ import { CatalogAndAcademyTab } from './management/CatalogAndAcademyTab';
 import { PeopleAndToolsTab } from './management/PeopleAndToolsTab';
 import { CommunicationsTab } from './management/CommunicationsTab';
 import { PdfAndTemplatesTab } from './management/PdfAndTemplatesTab';
+import { MediaContentHubTab } from './management/MediaContentHubTab';
+import { ServiceSoftwareSuite } from '../components/ServiceSoftwareSuite';
 
-type MgmtTab = 'overview' | 'comms' | 'editor' | 'payments' | 'catalog' | 'pdf_templates' | 'people';
+type MgmtTab = 'overview' | 'service_software' | 'comms' | 'editor' | 'media_hub' | 'payments' | 'catalog' | 'pdf_templates' | 'people';
 
 export const ManagementPortal: React.FC = () => {
   const {
@@ -51,6 +56,7 @@ export const ManagementPortal: React.FC = () => {
     firebaseUser,
     authReady,
     isSuperAdmin,
+    isSuperAdminEmail,
     openAuthModal,
     logout,
     signInWithGoogle,
@@ -81,6 +87,7 @@ export const ManagementPortal: React.FC = () => {
   const [businessDocs, setBusinessDocs] = useState<BusinessDoc[]>([]);
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [libraryResources, setLibraryResources] = useState<LibraryResource[]>([]);
   const [staffProfiles, setStaffProfiles] = useState<StaffDirectoryRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(false);
@@ -90,7 +97,7 @@ export const ManagementPortal: React.FC = () => {
     if (!firebaseUser || !isSuperAdmin) return;
     setLoading(true);
     try {
-      const [ordS, usrS, enrS, tskS, tktS, docS, audS, domS, clsS, subS, postS, msgS, annS, certS, mediaS, staffS] = await Promise.all([
+      const [ordS, usrS, enrS, tskS, tktS, docS, audS, domS, clsS, subS, postS, msgS, annS, certS, mediaS, libS, staffS] = await Promise.all([
         getDocs(query(collection(db, 'orders'), limit(100))),
         getDocs(query(collection(db, 'users'), limit(100))),
         getDocs(query(collection(db, 'enrollments'), limit(100))),
@@ -106,6 +113,7 @@ export const ManagementPortal: React.FC = () => {
         getDocs(query(collection(db, 'announcements'), limit(40))),
         getDocs(query(collection(db, 'certificates'), limit(100))),
         getDocs(query(collection(db, 'mediaAssets'), limit(100))),
+        getDocs(query(collection(db, 'libraryResources'), limit(100))),
         getDocs(query(collection(db, 'staffProfiles'), limit(100))),
       ]);
       setOrders(ordS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
@@ -123,6 +131,11 @@ export const ManagementPortal: React.FC = () => {
       setAnnouncements(annS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Announcement, 'id'>) })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setCertificates(certS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Certificate, 'id'>) })).sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)));
       setMediaAssets(mediaS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MediaAsset, 'id'>) })));
+      setLibraryResources(
+        libS.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LibraryResource, 'id'>) }))
+          .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt))
+      );
       setStaffProfiles(
         staffS.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<StaffDirectoryRecord, 'id'>) }))
@@ -145,10 +158,16 @@ export const ManagementPortal: React.FC = () => {
     return <div className="p-16 text-center text-sm text-zinc-500">Verifying executive credentials...</div>;
   }
 
+  const effectiveEmail =
+    firebaseUser?.email ||
+    firebaseUser?.providerData?.find((p) => p?.email)?.email ||
+    profile?.email ||
+    '';
+
   const isPendingDefaultMgmtEmail = Boolean(
-    firebaseUser?.email &&
-      !firebaseUser.emailVerified &&
-      SUPER_ADMIN_EMAILS.includes(firebaseUser.email.toLowerCase())
+    firebaseUser &&
+      !isSuperAdmin &&
+      (isSuperAdminEmail || SUPER_ADMIN_EMAILS.includes(effectiveEmail.toLowerCase()))
   );
 
   if (!firebaseUser || !profile || !isSuperAdmin) {
@@ -159,7 +178,7 @@ export const ManagementPortal: React.FC = () => {
             <Mail className="w-10 h-10 text-amber-600 mx-auto" />
             <h1 className="font-display text-2xl font-bold text-zinc-900">Verify Your Management Email</h1>
             <p className="text-sm text-zinc-600 leading-relaxed">
-              You are signed in as <strong className="text-zinc-900">{firebaseUser.email}</strong>. Because this account used email/password sign-in, click the verification link sent to your inbox to activate full Management access — or continue with Google Sign-In for instant access.
+              You are signed in as <strong className="text-zinc-900">{effectiveEmail}</strong>. Because this account used email/password sign-in, click the verification link sent to your inbox to activate full Management access — or continue with Google Sign-In for instant access.
             </p>
             <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-2">
               <button
@@ -283,8 +302,10 @@ export const ManagementPortal: React.FC = () => {
 
   const navItems: Array<{ id: MgmtTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'overview', label: 'Executive Overview', icon: LayoutDashboard },
+    { id: 'service_software', label: 'Services Software Suite', icon: Wrench },
     { id: 'comms', label: `Email & WhatsApp Desk${openTickets ? ` (${openTickets})` : ''}`, icon: Mail },
     { id: 'editor', label: 'Visual Website Editor', icon: Paintbrush },
+    { id: 'media_hub', label: 'Media, Files & Content Hub', icon: FolderOpen },
     { id: 'payments', label: `Payments & Orders${pendingVerifications ? ` (${pendingVerifications})` : ''}`, icon: CreditCard },
     { id: 'catalog', label: 'Domains, Services & Academy', icon: Layers },
     { id: 'pdf_templates', label: 'Certs, Transcripts & PDFs', icon: FileText },
@@ -448,7 +469,109 @@ export const ManagementPortal: React.FC = () => {
                   </p>
                 </div>
 
+                {/* Pending Registration Details & Purchase Approvals Desk */}
+                <div className="bg-white rounded-xl border border-amber-200 p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                        Always-On Approval Queue
+                      </p>
+                      <h2 className="font-display text-lg font-bold text-zinc-900">
+                        Pending Registration Details &amp; Purchase Approvals
+                      </h2>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTab('payments')}
+                        className="px-3 py-1.5 rounded-lg bg-[#4C1D95] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Review Payments ({pendingVerifications})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('catalog')}
+                        className="px-3 py-1.5 rounded-lg border border-[#4C1D95] text-[#4C1D95] text-xs font-semibold cursor-pointer"
+                      >
+                        Approve Students ({pendingApprovals})
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                    <div className="border border-zinc-200 rounded-lg divide-y divide-zinc-100">
+                      <div className="px-4 py-2 bg-zinc-50 font-bold text-zinc-700">
+                        Purchases &amp; Domain Orders Awaiting Approval
+                      </div>
+                      {orders.filter((o) => o.status === 'pending_verification' || o.status === 'awaiting_payment').slice(0, 5).length === 0 ? (
+                        <p className="px-4 py-5 text-zinc-500">All customer orders are currently reviewed.</p>
+                      ) : (
+                        orders
+                          .filter((o) => o.status === 'pending_verification' || o.status === 'awaiting_payment')
+                          .slice(0, 5)
+                          .map((o) => (
+                            <div key={o.id} className="px-4 py-3 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-zinc-900">{o.customerName}</span>
+                                <span className="font-mono font-bold text-[#4C1D95]">{formatCurrency(o.totalAmount, o.currency)}</span>
+                              </div>
+                              <p className="text-zinc-600">{o.customerEmail} · Ref: <span className="font-mono">{o.paymentReference}</span></p>
+                              <p className="text-zinc-500">
+                                Items: {o.items.map((i) => i.title).join(', ')}
+                                {o.selectedBankName ? ` · Bank: ${o.selectedBankName}` : ''}
+                              </p>
+                            </div>
+                          ))
+                      )}
+                    </div>
+                    <div className="border border-zinc-200 rounded-lg divide-y divide-zinc-100">
+                      <div className="px-4 py-2 bg-zinc-50 font-bold text-zinc-700">
+                        Student &amp; Staff Registrations Awaiting Approval
+                      </div>
+                      {enrollments.filter((e) => e.status === 'pending_approval').slice(0, 5).length === 0 &&
+                      staffProfiles.filter((s) => s.status === 'pending_approval').slice(0, 3).length === 0 ? (
+                        <p className="px-4 py-5 text-zinc-500">No student or staff registrations pending approval.</p>
+                      ) : (
+                        <>
+                          {enrollments
+                            .filter((e) => e.status === 'pending_approval')
+                            .slice(0, 5)
+                            .map((enr) => (
+                              <div key={enr.id} className="px-4 py-3 space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-zinc-900">{enr.studentName}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-purple-100 text-[#4C1D95] text-[10px] font-bold">Student</span>
+                                </div>
+                                <p className="text-zinc-600">{enr.studentEmail}{enr.phone ? ` · ${enr.phone}` : ''}</p>
+                                <p className="text-zinc-500">Course: {enr.courseTitle}</p>
+                              </div>
+                            ))}
+                          {staffProfiles
+                            .filter((s) => s.status === 'pending_approval')
+                            .slice(0, 3)
+                            .map((st) => (
+                              <div key={st.id} className="px-4 py-3 space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-zinc-900">{st.fullName}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">Staff</span>
+                                </div>
+                                <p className="text-zinc-600">{st.email}{st.phone ? ` · ${st.phone}` : ''}</p>
+                                <p className="text-zinc-500">Role / Dept: {st.department || st.jobTitle || 'Pending Review'}</p>
+                              </div>
+                            ))}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                  <button
+                    onClick={() => setTab('media_hub')}
+                    className="p-5 bg-white rounded-xl border border-zinc-200 hover:border-[#4C1D95] text-left cursor-pointer"
+                  >
+                    <p className="font-display font-bold text-zinc-900">Media, Files &amp; Library Hub</p>
+                    <p className="text-xs text-zinc-500 mt-1">Upload, edit, replace, or delete pictures, videos, PDFs &amp; books.</p>
+                  </button>
                   <button
                     onClick={() => setTab('editor')}
                     className="p-5 bg-white rounded-xl border border-zinc-200 hover:border-[#4C1D95] text-left cursor-pointer"
@@ -503,7 +626,17 @@ export const ManagementPortal: React.FC = () => {
 
             {tab === 'comms' && <CommunicationsTab tickets={tickets} onRefresh={loadAll} />}
 
+            {tab === 'service_software' && (
+              <ServiceSoftwareSuite tickets={tickets} onRefreshTickets={loadAll} />
+            )}
             {tab === 'editor' && <VisualEditorTab />}
+            {tab === 'media_hub' && (
+              <MediaContentHubTab
+                mediaAssets={mediaAssets}
+                libraryResources={libraryResources}
+                onRefresh={loadAll}
+              />
+            )}
             {tab === 'payments' && <PaymentsAndOrdersTab orders={orders} onRefresh={loadAll} />}
             {tab === 'catalog' && (
               <CatalogAndAcademyTab

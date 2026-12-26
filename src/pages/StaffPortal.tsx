@@ -26,6 +26,7 @@ import {
   XCircle,
   Clock,
   AlertCircle,
+  Wrench,
 } from 'lucide-react';
 import {
   collection,
@@ -65,6 +66,7 @@ import {
   ApprovalCredentialsModal,
 } from '../components/ApprovalCredentialsModal';
 import { Modal, formatStatusLabel, statusTextStyle } from '../components/BrandUI';
+import { ServiceSoftwareSuite } from '../components/ServiceSoftwareSuite';
 import {
   Announcement,
   Assignment,
@@ -80,7 +82,7 @@ import {
   UserProfile,
 } from '../types/pluracore';
 
-type Tab = 'tasks' | 'students' | 'staff_mgmt' | 'classroom' | 'assignments' | 'tickets' | 'messages' | 'announcements' | 'tools' | 'profile';
+type Tab = 'tasks' | 'software' | 'students' | 'staff_mgmt' | 'classroom' | 'assignments' | 'tickets' | 'messages' | 'announcements' | 'tools' | 'profile';
 
 export const StaffPortal: React.FC = () => {
   const {
@@ -88,6 +90,7 @@ export const StaffPortal: React.FC = () => {
     firebaseUser,
     authReady,
     isStaff,
+    isApprovedStaff,
     isManagement,
     courses,
     settings,
@@ -1352,6 +1355,9 @@ export const StaffPortal: React.FC = () => {
 
   const navItems: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'tasks', label: 'Assigned Tasks', icon: ClipboardList },
+    ...(isApprovedStaff
+      ? [{ id: 'software' as Tab, label: 'Service Software Suite', icon: Wrench }]
+      : []),
     { id: 'students', label: `Students & Affairs${pendingApprovalsCount ? ` (${pendingApprovalsCount})` : ''}`, icon: GraduationCap },
     ...(isManagement
       ? [{ id: 'staff_mgmt' as Tab, label: `Staff Approvals${pendingStaffCount ? ` (${pendingStaffCount})` : ''}`, icon: Briefcase }]
@@ -2152,6 +2158,10 @@ export const StaffPortal: React.FC = () => {
               )}
             </div>
           </div>
+        )}
+
+        {tab === 'software' && (
+          <ServiceSoftwareSuite tickets={tickets} onRefreshTickets={loadData} />
         )}
 
         {tab === 'tools' && (

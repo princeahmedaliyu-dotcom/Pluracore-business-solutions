@@ -8,7 +8,7 @@ const PORTAL_LINKS: Array<{ label: string; route: AppRoute }> = [
   { label: 'Domains', route: 'domains' },
   { label: 'Services', route: 'services' },
   { label: 'Academy Portal', route: 'academy' },
-  { label: 'Academy · Student Portal', route: 'student-portal' },
+  { label: 'Student Portal', route: 'student-portal' },
   { label: 'Staff Portal', route: 'staff-portal' },
   { label: 'Customer Portal', route: 'customer-portal' },
   { label: 'Management Portal', route: 'management-portal' },

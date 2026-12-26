@@ -29,6 +29,9 @@ import {
   DEFAULT_CERTIFICATE_TEMPLATE,
   SAMPLE_CERTIFICATE_NUMBER,
   SAMPLE_STUDENT_ID,
+  BOOK_AUTHOR_NAME,
+  LEAD_INSTRUCTOR_NAME,
+  LEAD_INSTRUCTOR_TITLE,
   buildCertificateVerificationUrl,
   downloadCertificatePdf,
   downloadCourseTextbookPdf,
@@ -39,9 +42,13 @@ import {
   downloadServiceDeliveryKitPdf,
   downloadTranscriptPdf,
   generateQrDataUrl,
+  resolveBookAuthor,
+  resolveLeadInstructor,
+  resolveLeadInstructorTitle,
 } from '../../lib/pdfGenerator';
 import { SampleCredentialsPanel } from '../../components/SampleCredentialsPanel';
 import { Modal } from '../../components/BrandUI';
+import { PdfCanvasViewer } from '../../components/PdfCanvasViewer';
 import {
   BusinessDoc,
   Certificate,
@@ -135,6 +142,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
   const [preview, setPreview] = useState<{
     title: string;
     blobUrl?: string;
+    blob?: Blob;
     externalUrl?: string;
     onDownload?: () => Promise<Blob | void> | Blob | void;
   } | null>(null);
@@ -170,6 +178,23 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
       ...(settings.certificateTemplate || {}),
     });
   }, [settings.certificateTemplate]);
+
+  // Global Editable PDF Author & Lead Instructor state
+  const [pdfCredits, setPdfCredits] = useState({
+    defaultBookAuthor: settings.defaultBookAuthor || BOOK_AUTHOR_NAME,
+    defaultLeadInstructor: settings.defaultLeadInstructor || LEAD_INSTRUCTOR_NAME,
+    defaultLeadInstructorTitle: settings.defaultLeadInstructorTitle || LEAD_INSTRUCTOR_TITLE,
+  });
+  const [savingCredits, setSavingCredits] = useState(false);
+  const [applyingAllCourses, setApplyingAllCourses] = useState(false);
+
+  useEffect(() => {
+    setPdfCredits({
+      defaultBookAuthor: settings.defaultBookAuthor || BOOK_AUTHOR_NAME,
+      defaultLeadInstructor: settings.defaultLeadInstructor || LEAD_INSTRUCTOR_NAME,
+      defaultLeadInstructorTitle: settings.defaultLeadInstructorTitle || LEAD_INSTRUCTOR_TITLE,
+    });
+  }, [settings.defaultBookAuthor, settings.defaultLeadInstructor, settings.defaultLeadInstructorTitle]);
 
   // On-Demand Generator state (existing student enrollment OR custom recipient)
   const [genSource, setGenSource] = useState<'student' | 'custom'>('custom');
@@ -228,13 +253,16 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
     }));
   };
 
-  // Build effective settings previewing unsaved template edits immediately
+  // Build effective settings previewing unsaved template & author/instructor edits immediately
   const liveSettings: SiteSettings = useMemo(
     () => ({
       ...settings,
+      defaultBookAuthor: pdfCredits.defaultBookAuthor.trim() || BOOK_AUTHOR_NAME,
+      defaultLeadInstructor: pdfCredits.defaultLeadInstructor.trim() || LEAD_INSTRUCTOR_NAME,
+      defaultLeadInstructorTitle: pdfCredits.defaultLeadInstructorTitle.trim() || LEAD_INSTRUCTOR_TITLE,
       certificateTemplate: tpl,
     }),
-    [settings, tpl]
+    [settings, tpl, pdfCredits]
   );
 
   // Aggregate EVERY PDF available across the entire website
@@ -246,7 +274,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
       items.push({
         id: `course-pdf-${c.id}`,
         title: `${c.title} — Official Textbook`,
-        subtitle: `${c.category} · ${c.instructorName} · ${c.customPdfUrl ? 'Custom Linked PDF' : `${c.textbookPages}-page generated PDF`}`,
+        subtitle: `${c.category} · Author: ${resolveBookAuthor(liveSettings, c.bookAuthor)} · Instructor: ${resolveLeadInstructor(liveSettings, c.instructorName)} · ${c.customPdfUrl ? 'Custom Linked PDF' : `${c.textbookPages}-page generated PDF`}`,
         category: 'Course Textbooks',
         badge: c.restricted ? 'Restricted' : c.customPdfUrl ? 'External PDF' : `${c.textbookPages} Pages`,
         restricted: Boolean(c.restricted),
@@ -494,6 +522,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
         setPreview({
           title: entry.title,
           blobUrl: url,
+          blob: result,
           onDownload: entry.onDownload,
         });
       }
@@ -543,6 +572,74 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
     }
   };
 
+  const savePdfCreditsSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const author = pdfCredits.defaultBookAuthor.trim() || BOOK_AUTHOR_NAME;
+    const instructor = pdfCredits.defaultLeadInstructor.trim() || LEAD_INSTRUCTOR_NAME;
+    const instructorTitle = pdfCredits.defaultLeadInstructorTitle.trim() || LEAD_INSTRUCTOR_TITLE;
+    setSavingCredits(true);
+    try {
+      await setDoc(
+        doc(db, 'siteSettings', 'main'),
+        {
+          defaultBookAuthor: author,
+          defaultLeadInstructor: instructor,
+          defaultLeadInstructorTitle: instructorTitle,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      await logAudit('PDF_CREDITS_UPDATED', 'siteSettings/main', `Author: ${author}, Lead Instructor: ${instructor} (${instructorTitle})`);
+      await refreshPublicData();
+      notify('Default PDF Author & Lead Instructor saved for all PDF materials.', 'success');
+    } catch {
+      notify('Could not save default PDF credits. Confirm Management sign-in.', 'error');
+    } finally {
+      setSavingCredits(false);
+    }
+  };
+
+  const applyCreditsToAllCourses = async () => {
+    const author = pdfCredits.defaultBookAuthor.trim() || BOOK_AUTHOR_NAME;
+    const instructor = pdfCredits.defaultLeadInstructor.trim() || LEAD_INSTRUCTOR_NAME;
+    const instructorTitle = pdfCredits.defaultLeadInstructorTitle.trim() || LEAD_INSTRUCTOR_TITLE;
+    setApplyingAllCourses(true);
+    try {
+      await Promise.all(
+        courses.map((c) =>
+          setDoc(
+            doc(db, 'courses', c.id),
+            {
+              ...c,
+              bookAuthor: author,
+              instructorName: instructor,
+              instructorTitle,
+            },
+            { merge: true }
+          )
+        )
+      );
+      await setDoc(
+        doc(db, 'siteSettings', 'main'),
+        {
+          defaultBookAuthor: author,
+          defaultLeadInstructor: instructor,
+          defaultLeadInstructorTitle: instructorTitle,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      await logAudit('PDF_CREDITS_APPLIED_ALL_COURSES', 'courses/*', `Updated ${courses.length} courses → Author: ${author}, Lead Instructor: ${instructor}`);
+      await refreshPublicData();
+      await onRefresh();
+      notify(`Updated Author & Lead Instructor across all ${courses.length} course textbooks.`, 'success');
+    } catch {
+      notify('Could not update all courses. Confirm Super Admin sign-in.', 'error');
+    } finally {
+      setApplyingAllCourses(false);
+    }
+  };
+
   const resetTemplateDefaults = () => {
     setTpl({ ...DEFAULT_CERTIFICATE_TEMPLATE });
     notify('Loaded default Pluracore template text. Click Save Template to apply permanently.', 'info');
@@ -559,7 +656,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
     certificateType: certType,
     duration: sample.duration.trim() || '8 Weeks',
     grade: certType === 'participation' ? 'Active Participant' : sample.grade || 'Distinction',
-    issuedBy: tpl.signatory2Name || profile?.fullName || 'Academic Director',
+    issuedBy: tpl.signatory2Name || profile?.fullName || 'Aliyu Gentle Ahmed',
     issuedAt: new Date().toISOString(),
   });
 
@@ -617,7 +714,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
         if (activeBlobUrlRef.current) URL.revokeObjectURL(activeBlobUrlRef.current);
         const url = URL.createObjectURL(blob);
         activeBlobUrlRef.current = url;
-        setPreview({ title, blobUrl: url, onDownload });
+        setPreview({ title, blobUrl: url, blob, onDownload });
       }
     } catch {
       notify('Could not generate template preview.', 'error');
@@ -747,7 +844,7 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
           certificateType: kind,
           duration: sample.duration.trim() || matchedCourse?.duration || undefined,
           grade: kind === 'participation' ? 'Active Participant' : sample.grade || 'Distinction',
-          issuedBy: tpl.signatory2Name || profile?.fullName || 'Academic Director',
+          issuedBy: tpl.signatory2Name || profile?.fullName || 'Aliyu Gentle Ahmed',
           issuedAt: now,
         };
         if (saveToRegistry) {
@@ -837,6 +934,84 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
 
       {sub === 'library' && (
         <div className="space-y-5">
+          {/* Global Editable PDF Author & Lead Instructor Card */}
+          <form onSubmit={savePdfCreditsSettings} className="bg-white rounded-xl border-2 border-[#4C1D95]/25 p-5 space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#2E1065]">
+                  Global PDF Author &amp; Lead Instructor (Editable)
+                </h3>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Default across all Course Textbooks, Service SOP Kits, and Digital Product PDFs. Edit anytime and click Save Defaults or Apply to All Courses.
+                </p>
+              </div>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-[#F5F3FF] text-[#4C1D95] border border-[#DDD6FE]">
+                Live on PDF Exports
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Default Book / PDF Author</label>
+                <input
+                  value={pdfCredits.defaultBookAuthor}
+                  onChange={(e) => setPdfCredits({ ...pdfCredits, defaultBookAuthor: e.target.value })}
+                  placeholder={BOOK_AUTHOR_NAME}
+                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg font-medium"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Default Lead Instructor</label>
+                <input
+                  value={pdfCredits.defaultLeadInstructor}
+                  onChange={(e) => setPdfCredits({ ...pdfCredits, defaultLeadInstructor: e.target.value })}
+                  placeholder={LEAD_INSTRUCTOR_NAME}
+                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg font-medium"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">Lead Instructor Title</label>
+                <input
+                  value={pdfCredits.defaultLeadInstructorTitle}
+                  onChange={(e) => setPdfCredits({ ...pdfCredits, defaultLeadInstructorTitle: e.target.value })}
+                  placeholder={LEAD_INSTRUCTOR_TITLE}
+                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setPdfCredits({
+                    defaultBookAuthor: BOOK_AUTHOR_NAME,
+                    defaultLeadInstructor: LEAD_INSTRUCTOR_NAME,
+                    defaultLeadInstructorTitle: LEAD_INSTRUCTOR_TITLE,
+                  })
+                }
+                className="px-3 py-2 border border-zinc-300 text-zinc-700 text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Reset to ALIYU GENTLE AHMED
+              </button>
+              <button
+                type="button"
+                disabled={applyingAllCourses}
+                onClick={applyCreditsToAllCourses}
+                className="px-4 py-2 bg-[#C9A24B] hover:bg-[#B48D38] text-[#1A0A3B] text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {applyingAllCourses ? 'Applying...' : `Apply to All ${courses.length} Courses`}
+              </button>
+              <button
+                type="submit"
+                disabled={savingCredits}
+                className="px-4 py-2 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingCredits ? 'Saving...' : 'Save Defaults'}
+              </button>
+            </div>
+          </form>
+
           {/* Upload / Add Any File to Website Library */}
           <form onSubmit={handleSaveLibraryUpload} className="bg-white rounded-xl border border-[#DDD6FE] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1463,10 +1638,11 @@ export const PdfAndTemplatesTab: React.FC<Props> = ({
         {preview && (
           <div className="space-y-4">
             {preview.blobUrl ? (
-              <iframe
+              <PdfCanvasViewer
                 src={preview.blobUrl}
+                blob={preview.blob}
                 title={preview.title}
-                className="w-full h-[70vh] rounded-lg border border-zinc-200 bg-zinc-100"
+                onDownload={preview.onDownload}
               />
             ) : preview.externalUrl ? (
               <div className="p-8 rounded-lg border border-zinc-200 bg-zinc-50 text-center space-y-3">

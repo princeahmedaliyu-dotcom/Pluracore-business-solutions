@@ -5,7 +5,7 @@ import { PluracoreLogo } from './BrandUI';
 import { buildWhatsAppLink, safeExternalUrl } from '../lib/format';
 
 export const Footer: React.FC = () => {
-  const { settings, navigate, openAuthModal, profile, isStaff, isManagement } = usePlatform();
+  const { settings, navigate, openAuthModal, profile, isStaff, isManagement, isSuperAdminEmail } = usePlatform();
   const activeSocials = settings.socialLinks.filter((s) => s.active && s.url);
 
   const openPortal = (portal: 'customer' | 'student' | 'staff' | 'management') => {
@@ -14,7 +14,7 @@ export const Footer: React.FC = () => {
       return;
     }
     if (portal === 'management') {
-      isManagement ? navigate('management-portal') : openAuthModal('management');
+      isManagement || isSuperAdminEmail ? navigate('management-portal') : openAuthModal('management');
     } else if (portal === 'staff') {
       isStaff ? navigate('staff-portal') : openAuthModal('staff');
     } else if (portal === 'student') {

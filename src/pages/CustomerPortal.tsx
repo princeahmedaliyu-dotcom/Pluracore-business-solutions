@@ -157,8 +157,9 @@ export const CustomerPortal: React.FC = () => {
   }, [authReady, firebaseUser, loadData]);
 
   useEffect(() => {
-    if (!selectedBankId && paymentAccounts.length > 0) {
-      setSelectedBankId(paymentAccounts[0].id);
+    const activeBanks = paymentAccounts.filter((a) => a.active !== false);
+    if ((!selectedBankId || !activeBanks.some((b) => b.id === selectedBankId)) && activeBanks.length > 0) {
+      setSelectedBankId(activeBanks[0].id);
     }
   }, [paymentAccounts, selectedBankId]);
 
@@ -191,7 +192,14 @@ export const CustomerPortal: React.FC = () => {
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
-    notify('Account number copied to clipboard.', 'success');
+    notify(
+      id.startsWith('dns-')
+        ? 'Full DNS setup details copied to clipboard.'
+        : id.startsWith('ns-')
+        ? 'Nameservers copied to clipboard.'
+        : 'Account number copied to clipboard.',
+      'success'
+    );
     setTimeout(() => setCopiedId(''), 2000);
   };
 
@@ -215,7 +223,8 @@ export const CustomerPortal: React.FC = () => {
   const submitPaymentProof = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payOrder) return;
-    const bank = paymentAccounts.find((b) => b.id === selectedBankId) || paymentAccounts[0];
+    const activeBanks = paymentAccounts.filter((a) => a.active !== false);
+    const bank = activeBanks.find((b) => b.id === selectedBankId) || activeBanks[0];
     if (!bank) return;
     setSubmittingPay(true);
     try {
@@ -541,9 +550,19 @@ export const CustomerPortal: React.FC = () => {
                                       Access revoked by Management
                                     </p>
                                   ) : (
-                                    <div className="space-y-0.5 mt-0.5">
+                                    <div className="space-y-1.5 mt-1">
                                       {d.nameservers && (
-                                        <p className="text-[11px] font-mono text-zinc-500">NS: {d.nameservers}</p>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <p className="text-[11px] font-mono text-zinc-600">NS: {d.nameservers}</p>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopy(d.nameservers || '', `ns-${d.id}`)}
+                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold border border-zinc-300 rounded bg-zinc-50 hover:bg-zinc-100 cursor-pointer"
+                                          >
+                                            <Copy className="w-2.5 h-2.5" />
+                                            {copiedId === `ns-${d.id}` ? 'Copied' : 'Copy NS'}
+                                          </button>
+                                        </div>
                                       )}
                                       {d.cpanelUrl && (
                                         <a
@@ -556,7 +575,19 @@ export const CustomerPortal: React.FC = () => {
                                         </a>
                                       )}
                                       {d.accessNotes && (
-                                        <p className="text-[11px] text-zinc-600">{d.accessNotes}</p>
+                                        <div className="p-2.5 rounded-lg bg-[#F5F3FF] border border-[#DDD6FE] space-y-1.5 max-w-md">
+                                          <pre className="text-[11px] text-zinc-700 whitespace-pre-wrap font-mono leading-relaxed">
+                                            {d.accessNotes}
+                                          </pre>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleCopy(d.accessNotes || '', `dns-${d.id}`)}
+                                            className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold bg-[#4C1D95] text-white rounded cursor-pointer"
+                                          >
+                                            <Copy className="w-3 h-3" />
+                                            {copiedId === `dns-${d.id}` ? 'Copied Setup Details' : 'Copy Full DNS Setup Details'}
+                                          </button>
+                                        </div>
                                       )}
                                     </div>
                                   )}
@@ -810,7 +841,7 @@ export const CustomerPortal: React.FC = () => {
                 1. Select your preferred official Pluracore bank account:
               </p>
               <div className="grid grid-cols-1 gap-3">
-                {paymentAccounts.filter((a) => a.active).map((acc) => {
+                {paymentAccounts.filter((a) => a.active !== false).map((acc) => {
                   const selected = selectedBankId === acc.id;
                   return (
                     <div

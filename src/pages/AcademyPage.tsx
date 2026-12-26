@@ -6,12 +6,11 @@ import { usePlatform } from '../context/PlatformContext';
 import { Modal } from '../components/BrandUI';
 import { StudentRegistrationModal } from '../components/StudentRegistrationModal';
 import { SampleCredentialsPanel } from '../components/SampleCredentialsPanel';
-import { StudentPortal } from './StudentPortal';
 import { DEFAULT_BOOK_AUTHOR } from '../data/defaults';
 import { formatCurrency, formatDate } from '../lib/format';
 import { Certificate, Course } from '../types/pluracore';
 
-export type AcademyTab = 'courses' | 'student-portal' | 'samples';
+export type AcademyTab = 'courses' | 'samples';
 
 interface AcademyPageProps {
   initialTab?: AcademyTab;
@@ -126,11 +125,6 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
 
   const switchTab = (tab: AcademyTab) => {
     setActiveTab(tab);
-    if (tab === 'student-portal') {
-      navigate('student-portal');
-    } else if (initialTab === 'student-portal') {
-      navigate('academy');
-    }
   };
 
   return (
@@ -140,13 +134,13 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row lg:items-end justify-between gap-8">
           <div className="max-w-3xl">
             <p className="text-xs font-semibold tracking-wide text-[#E5C97B] mb-2">
-              Pluracore Digital Academy · Admissions &amp; Student Portal
+              Pluracore Digital Academy · Admissions &amp; Courses Portal · Directed by {DEFAULT_BOOK_AUTHOR}
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">
               Career-ready digital education backed by 50-page textbooks.
             </h1>
             <p className="text-sm sm:text-base text-zinc-200 mt-3 leading-relaxed">
-              Register with your email and password to access the Academy Portal immediately. Once Management approves your application, your generated Student ID, username, and default access code are emailed directly to you to unlock the <strong>Student Portal</strong> right here.
+              Register with your email and password to create your Academy account immediately. Once Management approves your application, your generated Student ID, username, and default password are emailed to you to log into the separate <strong>Approved Student Portal</strong>.
             </p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">
@@ -161,10 +155,10 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
               Register (Email &amp; Password)
             </button>
             <button
-              onClick={() => (profile ? switchTab('student-portal') : openAuthModal('student'))}
+              onClick={() => (profile ? navigate('student-portal') : openAuthModal('student'))}
               className="px-5 py-2.5 bg-white text-[#2E1065] font-semibold text-sm rounded-lg cursor-pointer inline-flex items-center gap-2"
             >
-              {profile ? 'Open Student Portal' : 'Student Sign In'}
+              {profile ? 'Open Approved Student Portal →' : 'Approved Student Sign In'}
             </button>
           </div>
         </div>
@@ -175,7 +169,6 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-2 overflow-x-auto no-scrollbar">
           {([
             { id: 'courses', label: 'Courses & Admissions', icon: BookOpen },
-            { id: 'student-portal', label: 'Student Portal', icon: GraduationCap },
             { id: 'samples', label: 'Sample Credentials', icon: Award },
           ] as Array<{ id: AcademyTab; label: string; icon: React.ComponentType<{ className?: string }> }>).map((tab) => {
             const Icon = tab.icon;
@@ -196,14 +189,16 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => navigate('student-portal')}
+            className="ml-auto inline-flex items-center gap-2 px-4 py-2 my-1.5 text-xs font-semibold rounded-lg bg-[#4C1D95] hover:bg-[#3B0764] text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            Approved Student Portal &rarr;
+          </button>
         </div>
       </div>
-
-      {activeTab === 'student-portal' && (
-        <div className="py-2">
-          <StudentPortal embedded />
-        </div>
-      )}
 
       {activeTab === 'samples' && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -391,7 +386,7 @@ export const AcademyPage: React.FC<AcademyPageProps> = ({ initialTab = 'courses'
                 </div>
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Issued By</p>
-                  <p className="font-semibold">{certResult.issuedBy || 'Academic Director'}</p>
+                  <p className="font-semibold">{certResult.issuedBy || DEFAULT_BOOK_AUTHOR}</p>
                 </div>
               </div>
             </div>

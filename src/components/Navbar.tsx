@@ -14,6 +14,7 @@ export const Navbar: React.FC = () => {
     setCartOpen,
     profile,
     isManagement,
+    isSuperAdminEmail,
     isStaff,
     openAuthModal,
   } = usePlatform();
@@ -23,6 +24,7 @@ export const Navbar: React.FC = () => {
     { label: settings.navLabels.domains || 'Domains', target: 'domains' },
     { label: settings.navLabels.services || 'Services', target: 'services' },
     { label: settings.navLabels.academy || 'Academy', target: 'academy' },
+    { label: 'Student Portal', target: 'student-portal' },
     { label: settings.navLabels.about || 'About', target: 'about' },
     { label: settings.navLabels.contact || 'Contact', target: 'contact' },
   ];
@@ -32,7 +34,7 @@ export const Navbar: React.FC = () => {
       openAuthModal('customer');
       return;
     }
-    if (isManagement) {
+    if (isManagement || isSuperAdminEmail) {
       navigate('management-portal');
     } else if (isStaff) {
       navigate('staff-portal');
@@ -45,7 +47,7 @@ export const Navbar: React.FC = () => {
 
   const portalLabel = !profile
     ? 'Sign In'
-    : isManagement
+    : isManagement || isSuperAdminEmail
     ? 'Management'
     : isStaff
     ? 'Staff Portal'
@@ -67,8 +69,7 @@ export const Navbar: React.FC = () => {
         {/* Zone 2: concise single-line nav links */}
         <nav className="hidden md:flex items-center gap-5 lg:gap-6 text-sm font-medium text-zinc-600">
           {navItems.map((item) => {
-            const active =
-              route === item.target || (item.target === 'academy' && route === 'student-portal');
+            const active = route === item.target;
             return (
               <button
                 key={item.target}
@@ -165,7 +166,7 @@ export const Navbar: React.FC = () => {
               }}
               className="px-3 py-2 text-sm font-medium rounded-lg border border-zinc-200 text-zinc-800"
             >
-              Academy · Student Portal
+              Student Portal
             </button>
             <button
               onClick={() => {
@@ -179,7 +180,7 @@ export const Navbar: React.FC = () => {
             <button
               onClick={() => {
                 setMobileOpen(false);
-                profile && isManagement ? navigate('management-portal') : openAuthModal('management');
+                profile && (isManagement || isSuperAdminEmail) ? navigate('management-portal') : openAuthModal('management');
               }}
               className="px-3 py-2 text-sm font-medium rounded-lg bg-[#4C1D95] text-white"
             >

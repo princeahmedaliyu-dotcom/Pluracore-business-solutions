@@ -12,6 +12,7 @@ import { HomePage } from './pages/HomePage';
 import { DomainsPage } from './pages/DomainsPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { AcademyPage } from './pages/AcademyPage';
+import { StudentPortal } from './pages/StudentPortal';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
 import { CustomCmsPage } from './pages/CustomCmsPage';
@@ -73,7 +74,7 @@ const AppShell: React.FC = () => {
       case 'customer-portal':
         return <CustomerPortal />;
       case 'student-portal':
-        return <AcademyPage initialTab="student-portal" />;
+        return <StudentPortal />;
       case 'staff-portal':
         return <StaffPortal />;
       case 'management-portal':

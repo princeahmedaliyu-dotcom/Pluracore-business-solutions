@@ -169,6 +169,9 @@ export interface SiteSettings {
     autoQueueOrders: boolean;
   };
   defaultGoogleMeetUrl?: string;
+  defaultBookAuthor?: string;
+  defaultLeadInstructor?: string;
+  defaultLeadInstructorTitle?: string;
   catalogManaged?: boolean;
   removedCourseIds?: string[];
   removedServiceIds?: string[];

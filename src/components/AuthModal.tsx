@@ -52,7 +52,7 @@ export const AuthModal: React.FC = () => {
     const isDefaultMgmt = Boolean(
       targetEmail && SUPER_ADMIN_EMAILS.includes(targetEmail.trim().toLowerCase())
     );
-    if (role === 'super_admin' || role === 'management' || (authModalPortal === 'management' && isDefaultMgmt)) {
+    if (role === 'super_admin' || role === 'management' || isDefaultMgmt) {
       navigate('management-portal');
     } else if (authModalPortal === 'staff' && (role === 'staff' || role === 'instructor')) {
       navigate('staff-portal');
@@ -89,7 +89,7 @@ export const AuthModal: React.FC = () => {
     setSubmitting(true);
     try {
       const p = await signInWithGoogle('customer');
-      routeAfterAuth(p.role);
+      routeAfterAuth(p.role, p.email);
     } catch (err) {
       setErrorMsg(formatAuthError(err));
     } finally {
@@ -110,7 +110,7 @@ export const AuthModal: React.FC = () => {
       }
       if (mode === 'login') {
         const p = await loginWithEmail(email, password);
-        routeAfterAuth(p.role, p.email);
+        routeAfterAuth(p.role, p.email || email);
         return;
       }
       if (authModalPortal === 'staff') {
@@ -148,7 +148,7 @@ export const AuthModal: React.FC = () => {
         role: 'customer',
         selectedCourseId: authModalPortal === 'student' ? selectedCourseId : undefined,
       });
-      routeAfterAuth(p.role);
+      routeAfterAuth(p.role, p.email || email);
     } catch (err) {
       setErrorMsg(formatAuthError(err));
     } finally {

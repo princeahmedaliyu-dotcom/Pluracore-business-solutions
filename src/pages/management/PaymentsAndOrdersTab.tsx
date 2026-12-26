@@ -23,6 +23,7 @@ import { usePlatform } from '../../context/PlatformContext';
 import { formatCurrency, formatDateTime, safeExternalUrl } from '../../lib/format';
 import { downloadReceiptPdf } from '../../lib/pdfGenerator';
 import { Modal, formatStatusLabel, statusTextStyle } from '../../components/BrandUI';
+import { PdfCanvasViewer } from '../../components/PdfCanvasViewer';
 import { Order, PaymentAccount } from '../../types/pluracore';
 
 interface Props {
@@ -71,14 +72,47 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
         createdAt: now,
       });
 
-      // If verified, advance linked domains & enrollments
+      // If verified, automatically provision & approve linked custom domains + advance enrollments
       if (nextStatus === 'verified') {
         const [domSnap, enrSnap] = await Promise.all([
           getDocs(query(collection(db, 'domainRecords'), where('orderId', '==', order.id))),
           getDocs(query(collection(db, 'enrollments'), where('orderId', '==', order.id))),
         ]);
+        const oneYearLater = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
         for (const d of domSnap.docs) {
-          await updateDoc(doc(db, 'domainRecords', d.id), { status: 'pending_registrar' });
+          const domData = d.data() as { domainName?: string };
+          const dName = (domData.domainName || 'your-domain.com').toLowerCase();
+          const verifyToken = `plr-verify-${d.id.slice(-8).toLowerCase()}`;
+          const nameservers = 'ns1.pluracore.com, ns2.pluracore.com';
+          const cpanelUrl = `https://dns.pluracore.com/manage/${encodeURIComponent(dName)}`;
+          const accessNotes = [
+            `ACTIVE & AUTO-APPROVED FOR ${dName.toUpperCase()}`,
+            `Nameservers: ${nameservers}`,
+            `A Record (@): 198.51.100.42 (TTL: Auto)`,
+            `CNAME (www): ${dName}`,
+            `MX Record (10): mail.${dName}`,
+            `TXT (SPF): v=spf1 mx ~all`,
+            `TXT Verification Token: ${verifyToken}`,
+            `Setup Guide: Point your registrar or DNS host to the nameservers above (or add the A/CNAME/TXT records) to go live within 1–24 hours.`,
+          ].join('\n');
+          await updateDoc(doc(db, 'domainRecords', d.id), {
+            status: 'active',
+            nameservers,
+            cpanelUrl,
+            accessNotes,
+            registeredAt: now,
+            expiresAt: oneYearLater,
+            grantedBy: 'Aliyu Gentle Ahmed (Management)',
+            revoked: false,
+          });
+          await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
+            userId: order.userId,
+            title: `Custom Domain Approved & Active: ${dName}`,
+            body: `Your custom domain ${dName} has been automatically approved! Open Customer Portal → My Domains to copy your Nameservers, DNS A/CNAME/MX/TXT records, and verification token.`,
+            type: 'domain',
+            read: false,
+            createdAt: now,
+          });
         }
         for (const e of enrSnap.docs) {
           await updateDoc(doc(db, 'enrollments', e.id), { status: 'pending_approval', updatedAt: now });
@@ -408,7 +442,11 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
               </div>
             )}
             {selectedOrder.evidenceUrl && selectedOrder.evidenceUrl.startsWith('data:application/pdf') && (
-              <iframe src={selectedOrder.evidenceUrl} title="Payment proof PDF" className="w-full h-64 rounded-lg border border-zinc-200" />
+              <PdfCanvasViewer
+                src={selectedOrder.evidenceUrl}
+                title={selectedOrder.evidenceName || 'Payment Proof PDF'}
+                heightClass="h-80"
+              />
             )}
             {selectedOrder.evidenceUrl && !selectedOrder.evidenceUrl.startsWith('data:') && (
               <a

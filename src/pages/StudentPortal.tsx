@@ -243,20 +243,35 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ embedded = false }
 
       if (canAdmin) {
         const [allEnrS, allUsrS, allCertS] = await Promise.all([
-          getDocs(query(collection(db, 'enrollments'), limit(150))),
-          getDocs(query(collection(db, 'users'), limit(150))),
-          getDocs(query(collection(db, 'certificates'), limit(150))),
+          getDocs(query(collection(db, 'enrollments'), limit(150))).catch((err) => {
+            handleFirestoreError(err, OperationType.LIST, 'enrollments', true);
+            return null;
+          }),
+          getDocs(query(collection(db, 'users'), limit(150))).catch((err) => {
+            handleFirestoreError(err, OperationType.LIST, 'users', true);
+            return null;
+          }),
+          getDocs(query(collection(db, 'certificates'), limit(150))).catch((err) => {
+            handleFirestoreError(err, OperationType.LIST, 'certificates', true);
+            return null;
+          }),
         ]);
-        setAllEnrollments(
-          allEnrS.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<Enrollment, 'id'>) }))
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        );
-        setAllUsers(allUsrS.docs.map((d) => ({ ...(d.data() as UserProfile), uid: d.id })));
-        setAllCertificates(allCertS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Certificate, 'id'>) })));
+        if (allEnrS) {
+          setAllEnrollments(
+            allEnrS.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<Enrollment, 'id'>) }))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          );
+        }
+        if (allUsrS) {
+          setAllUsers(allUsrS.docs.map((d) => ({ ...(d.data() as UserProfile), uid: d.id })));
+        }
+        if (allCertS) {
+          setAllCertificates(allCertS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Certificate, 'id'>) })));
+        }
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'enrollments', true);
+      handleFirestoreError(err, OperationType.LIST, 'student-portal', true);
     } finally {
       setLoading(false);
     }
@@ -278,22 +293,22 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ embedded = false }
     return (
       <div className="max-w-lg mx-auto px-4 py-16 text-center">
         <GraduationCap className="w-10 h-10 text-[#4C1D95] mx-auto mb-3" />
-        <h2 className="font-display text-2xl font-bold text-zinc-900">Student Portal (Inside Academy)</h2>
+        <h2 className="font-display text-2xl font-bold text-zinc-900">Approved Student Portal</h2>
         <p className="text-sm text-zinc-600 mt-2 mb-6">
-          Sign in with your <strong>registered email, generated Student ID, or username</strong> and password to access your registered course materials, assigned teaching staff, same-course classmates chat, live classes, transcripts, and certificates.
+          This portal is strictly for <strong>Approved Students</strong> who have received a generated Student ID and password from Management (plus assigned Staff &amp; Super Admin). Sign in below to access the full course library, same-course classmates chat, live classes, transcripts, and certificates.
         </p>
         <div className="flex flex-wrap gap-3 justify-center">
           <button
             onClick={() => openAuthModal('student', 'login')}
             className="px-6 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg cursor-pointer"
           >
-            Student Portal Sign In
+            Approved Student Sign In
           </button>
           <button
             onClick={() => navigate('academy')}
             className="px-5 py-2.5 border border-zinc-300 text-zinc-700 text-sm font-semibold rounded-lg hover:bg-zinc-50 cursor-pointer"
           >
-            Browse &amp; Register Courses
+            Open Academy Portal (Apply)
           </button>
         </div>
       </div>
@@ -664,12 +679,56 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ embedded = false }
   };
 
   const isApprovedStudent =
-    profile.role === 'student' ||
+    Boolean(profile.studentId && profile.studentApproved === true) ||
     profile.studentApproved === true ||
     isManagement ||
+    isSuperAdmin ||
     isStaff ||
     isInstructor ||
     approvedCourseIds.size > 0;
+
+  if (!loading && !isApprovedStudent) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-16 text-center">
+        <div className="bg-white rounded-2xl border border-amber-200 shadow-sm p-8 space-y-4">
+          <Lock className="w-10 h-10 text-amber-600 mx-auto" />
+          <h2 className="font-display text-2xl font-bold text-zinc-900">Approved Students Only</h2>
+          <p className="text-sm text-zinc-600 leading-relaxed">
+            Hello <strong>{profile.fullName}</strong>, your Academy account is active, but the standalone <strong>Approved Student Portal</strong> unlocks only after Management approves your application and issues your official <strong>Student ID</strong> and password.
+          </p>
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 text-left space-y-1">
+            <p className="font-bold">Next Steps:</p>
+            <p>1. Submit your course fee &amp; payment proof in your Customer Portal (Orders).</p>
+            <p>2. Management reviews your registration details and approves enrollment.</p>
+            <p>3. You automatically receive your Student ID, username, and full library access here.</p>
+          </div>
+          <div className="flex flex-wrap gap-2.5 justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => navigate('academy')}
+              className="px-5 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg cursor-pointer"
+            >
+              Return to Academy Portal
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('customer-portal')}
+              className="px-4 py-2.5 border border-zinc-300 text-zinc-800 text-sm font-semibold rounded-lg hover:bg-zinc-50 cursor-pointer"
+            >
+              Check Orders &amp; Payment
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="px-4 py-2.5 text-xs text-zinc-500 hover:text-zinc-800 cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const navTabs: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'courses', label: 'My Courses & Progress', icon: BookOpen },
@@ -692,7 +751,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ embedded = false }
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-[#2E1065] text-white rounded-xl p-6 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold text-[#E5C97B]">Academy · Approved Student Portal</p>
+            <p className="text-xs font-semibold text-[#E5C97B]">Approved Student Portal · Separate from Academy Admissions</p>
             <h2 className="font-display text-2xl font-bold mt-0.5">{profile.fullName}</h2>
             <p className="text-xs text-zinc-300 mt-0.5">
               {approvedCourseIds.size} approved course(s) · {myAssignedStaff.length} assigned instructor(s) · {certificates.length} certificate(s) · Book Author: {DEFAULT_BOOK_AUTHOR}

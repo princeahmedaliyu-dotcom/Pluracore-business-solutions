@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { arrayUnion, deleteDoc, doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db, makeSafeId } from '../lib/firebase';
-import { DEFAULT_BOOK_AUTHOR } from '../data/defaults';
+import { DEFAULT_BOOK_AUTHOR, DEFAULT_LEAD_INSTRUCTOR } from '../data/defaults';
 import {
   downloadCertificatePdf,
   downloadCourseTextbookPdf,
@@ -25,6 +25,7 @@ import {
 } from '../lib/pdfGenerator';
 import { formatDate, safeExternalUrl } from '../lib/format';
 import { Modal } from './BrandUI';
+import { PdfCanvasViewer } from './PdfCanvasViewer';
 import {
   Certificate,
   Course,
@@ -122,6 +123,7 @@ export const StudentLibrary: React.FC<Props> = ({
   const [preview, setPreview] = useState<{
     title: string;
     blobUrl?: string;
+    blob?: Blob;
     externalUrl?: string;
     onDownload?: () => Promise<Blob | void> | Blob | void;
   } | null>(null);
@@ -138,7 +140,7 @@ export const StudentLibrary: React.FC<Props> = ({
     title: '',
     category: '',
     bookAuthor: DEFAULT_BOOK_AUTHOR,
-    instructorName: '',
+    instructorName: DEFAULT_LEAD_INSTRUCTOR,
     duration: '',
     textbookPages: '52',
     customPdfUrl: '',
@@ -363,7 +365,7 @@ export const StudentLibrary: React.FC<Props> = ({
         if (activeBlobUrlRef.current) URL.revokeObjectURL(activeBlobUrlRef.current);
         const url = URL.createObjectURL(res);
         activeBlobUrlRef.current = url;
-        setPreview({ title: item.title, blobUrl: url, onDownload: item.onDownload });
+        setPreview({ title: item.title, blobUrl: url, blob: res, onDownload: item.onDownload });
       }
     } catch {
       onNotify('Could not open PDF reader preview.', 'error');
@@ -462,7 +464,7 @@ export const StudentLibrary: React.FC<Props> = ({
       title: c.title,
       category: c.category,
       bookAuthor: c.bookAuthor || DEFAULT_BOOK_AUTHOR,
-      instructorName: c.instructorName,
+      instructorName: c.instructorName || DEFAULT_LEAD_INSTRUCTOR,
       duration: c.duration,
       textbookPages: String(c.textbookPages || 52),
       customPdfUrl: c.customPdfUrl || '',
@@ -483,7 +485,7 @@ export const StudentLibrary: React.FC<Props> = ({
           title: courseForm.title.trim(),
           category: courseForm.category.trim(),
           bookAuthor: courseForm.bookAuthor.trim() || DEFAULT_BOOK_AUTHOR,
-          instructorName: courseForm.instructorName.trim(),
+          instructorName: courseForm.instructorName.trim() || DEFAULT_LEAD_INSTRUCTOR,
           duration: courseForm.duration.trim(),
           textbookPages: Math.max(1, Number(courseForm.textbookPages) || 52),
           customPdfUrl: courseForm.customPdfUrl.trim(),
@@ -756,10 +758,11 @@ export const StudentLibrary: React.FC<Props> = ({
         {preview && (
           <div className="space-y-4">
             {preview.blobUrl ? (
-              <iframe
+              <PdfCanvasViewer
                 src={preview.blobUrl}
+                blob={preview.blob}
                 title={preview.title}
-                className="w-full h-[70vh] rounded-lg border border-zinc-200 bg-zinc-100"
+                onDownload={preview.onDownload}
               />
             ) : preview.externalUrl ? (
               <div className="p-8 rounded-lg border border-zinc-200 bg-zinc-50 text-center space-y-3">
@@ -857,14 +860,57 @@ export const StudentLibrary: React.FC<Props> = ({
               <option value="Link">Link</option>
             </select>
           </div>
-          <input
-            required
-            type="url"
-            placeholder="https://... (PDF, Google Drive, Dropbox, YouTube, or hosted file link)"
-            value={resForm.resourceUrl}
-            onChange={(e) => setResForm({ ...resForm, resourceUrl: e.target.value })}
-            className="w-full px-3 py-2 border border-zinc-300 rounded-lg"
-          />
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-semibold text-zinc-700">
+              Paste File / PDF / Video URL or Upload Directly (≤ 700 KB)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                required
+                type="text"
+                placeholder="https://... (PDF, Drive, YouTube, image) or upload file"
+                value={resForm.resourceUrl}
+                onChange={(e) => setResForm({ ...resForm, resourceUrl: e.target.value })}
+                className="flex-1 px-3 py-2 border border-zinc-300 rounded-lg"
+              />
+              <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-[#4C1D95] text-[#4C1D95] bg-[#F5F3FF] hover:bg-[#EDE9FE] rounded-lg font-semibold cursor-pointer shrink-0">
+                <Upload className="w-3.5 h-3.5" />
+                Upload File
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,image/*,video/*"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > 700 * 1024) {
+                      onNotify('Files uploaded directly must be 700 KB or smaller. For large PDFs/videos, paste a cloud link.', 'error');
+                      return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        setResForm((prev) => ({
+                          ...prev,
+                          resourceUrl: reader.result as string,
+                          title: prev.title || file.name.replace(/\.[^.]+$/, ''),
+                          fileType: file.type.includes('pdf')
+                            ? 'PDF'
+                            : file.type.startsWith('video/')
+                            ? 'Video'
+                            : file.type.startsWith('image/')
+                            ? 'Document'
+                            : 'Document',
+                        }));
+                        onNotify(`Attached "${file.name}". Click Upload to Library to save.`, 'success');
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+            </div>
+          </div>
           <textarea
             rows={2}
             placeholder="Short description or reading instructions..."

@@ -120,7 +120,7 @@ export const CartDrawer: React.FC = () => {
             </div>
             <p className="text-xs text-zinc-500">
               {profile
-                ? 'Proceeding creates an order with a unique reference and displays Pluracore’s 3 official bank accounts for transfer.'
+                ? 'Proceeding creates an order with a unique reference and displays Pluracore’s official bank accounts for transfer.'
                 : 'Before continuing to payment, you must create an account with your email and password so you can always log in to your portal.'}
             </p>
             <button

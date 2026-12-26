@@ -41,9 +41,23 @@ export async function generateQrDataUrl(text: string): Promise<string | null> {
   }
 }
 
-export const BOOK_AUTHOR_NAME = 'Engr. Aliyu Gentle Ahmed';
+export const BOOK_AUTHOR_NAME = 'ALIYU GENTLE AHMED';
+export const LEAD_INSTRUCTOR_NAME = 'ALIYU GENTLE AHMED';
+export const LEAD_INSTRUCTOR_TITLE = 'Director, Pluracore Digital Academy';
 export const SAMPLE_STUDENT_ID = 'PLR-STU-2026-0001';
 export const SAMPLE_CERTIFICATE_NUMBER = 'PLR-ACAD-2026-000101';
+
+export function resolveBookAuthor(settings?: SiteSettings, override?: string): string {
+  return (override && override.trim()) || (settings?.defaultBookAuthor && settings.defaultBookAuthor.trim()) || BOOK_AUTHOR_NAME;
+}
+
+export function resolveLeadInstructor(settings?: SiteSettings, override?: string): string {
+  return (override && override.trim()) || (settings?.defaultLeadInstructor && settings.defaultLeadInstructor.trim()) || LEAD_INSTRUCTOR_NAME;
+}
+
+export function resolveLeadInstructorTitle(settings?: SiteSettings, override?: string): string {
+  return (override && override.trim()) || (settings?.defaultLeadInstructorTitle && settings.defaultLeadInstructorTitle.trim()) || LEAD_INSTRUCTOR_TITLE;
+}
 
 export const DEFAULT_CERTIFICATE_TEMPLATE: Required<CertificateTemplateConfig> = {
   academyTitle: 'PLURACORE DIGITAL ACADEMY',
@@ -51,10 +65,10 @@ export const DEFAULT_CERTIFICATE_TEMPLATE: Required<CertificateTemplateConfig> =
   completionSubtitle: 'for successfully completing the academic curriculum, practical assignments, and evaluation in',
   participationTitle: 'Certificate of Participation',
   participationSubtitle: 'for active participation and professional engagement in the Pluracore Digital Academy program',
-  signatory1Name: 'ENGR. ALIYU GENTLE AHMED',
-  signatory1Title: 'Founder & Executive Director',
-  signatory2Name: 'Academic Director',
-  signatory2Title: 'Pluracore Digital Academy',
+  signatory1Name: 'ALIYU GENTLE AHMED',
+  signatory1Title: 'Owner & Founder, Pluracore Business Solutions',
+  signatory2Name: 'ALIYU GENTLE AHMED',
+  signatory2Title: 'Director, Pluracore Digital Academy',
   sealLabel: 'PLURACORE',
   verificationNote: 'Verify authenticity at Pluracore Business Solutions',
   gradingKeyNote: 'Grading Key:  85–100% A (Distinction)   |   75–84% B+ (Upper Merit)   |   70–74% B (Merit)   |   60–69% C (Pass)   |   50–59% D (Fair)   |   <50% F (Resubmission)',
@@ -77,7 +91,7 @@ export function buildSampleCertificate(
     certificateType: certType,
     duration: sampleCourse?.duration || '10 Weeks',
     grade: certType === 'participation' ? 'Active Participant' : 'Distinction (92%)',
-    issuedBy: settings?.certificateTemplate?.signatory2Name || 'Academic Director',
+    issuedBy: settings?.certificateTemplate?.signatory2Name || 'Aliyu Gentle Ahmed',
     issuedAt: new Date().toISOString(),
   };
 }
@@ -904,7 +918,9 @@ export async function downloadServiceDeliveryKitPdf(service: ServiceItem, settin
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(232, 224, 255);
-  doc.text(`${service.category}  ·  Est. Delivery: ${service.deliveryTime}  ·  Standard Fee: ${formatCurrency(service.price, service.currency)}`, tx, 39);
+  doc.text(`${service.category}  ·  Est. Delivery: ${service.deliveryTime}  ·  Standard Fee: ${formatCurrency(service.price, service.currency)}`, tx, 38);
+  doc.setFontSize(7.5);
+  doc.text(`Author: ${resolveBookAuthor(settings)}  ·  Lead Instructor: ${resolveLeadInstructor(settings)}`, tx, 43);
 
   doc.setTextColor(...ROYAL_DARK);
   doc.setFont('helvetica', 'bold');
@@ -1092,10 +1108,14 @@ export function downloadCourseTextbookPdf(course: Course, settings: SiteSettings
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(255, 255, 255);
+  const effectiveAuthor = resolveBookAuthor(settings, course.bookAuthor);
+  const effectiveInstructor = resolveLeadInstructor(settings, course.instructorName);
+  const effectiveInstructorTitle = resolveLeadInstructorTitle(settings, course.instructorTitle);
+
   doc.text(`Track: ${course.category}`, 24, 192);
   doc.text(`Level: ${course.level}  ·  Duration: ${course.duration}  ·  ${exactTotal} Pages`, 24, 200);
-  doc.text(`Book Author: ${course.bookAuthor || BOOK_AUTHOR_NAME}`, 24, 208);
-  doc.text(`Lead Instructor: ${course.instructorName} (${course.instructorTitle})`, 24, 216);
+  doc.text(`Book Author: ${effectiveAuthor}`, 24, 208);
+  doc.text(`Lead Instructor: ${effectiveInstructor} (${effectiveInstructorTitle})`, 24, 216);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -1115,7 +1135,7 @@ export function downloadCourseTextbookPdf(course: Course, settings: SiteSettings
   let y = 52;
   y = writeWrapped(`This comprehensive ${exactTotal}-page study manual is published by ${settings.companyName} for registered students of Pluracore Digital Academy enrolled in ${course.title}.`, 16, y, w - 32);
   y += 6;
-  y = writeWrapped(`Edition: 2026 Academic Release  ·  Category: ${course.category}  ·  Level: ${course.level}\nAuthor: ${course.bookAuthor || BOOK_AUTHOR_NAME}\nFaculty Lead: ${course.instructorName}, ${course.instructorTitle}\nOfficial Enquiries: ${settings.officialEmail}\nStudent Support (WhatsApp): ${settings.whatsappNumber}`, 16, y, w - 32, 6.2);
+  y = writeWrapped(`Edition: 2026 Academic Release  ·  Category: ${course.category}  ·  Level: ${course.level}\nAuthor: ${effectiveAuthor}\nLead Instructor: ${effectiveInstructor}, ${effectiveInstructorTitle}\nOfficial Enquiries: ${settings.officialEmail}\nStudent Support (WhatsApp): ${settings.whatsappNumber}`, 16, y, w - 32, 6.2);
   y += 10;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...ROYAL);
   doc.text('How to Use This Manual', 16, y); y += 8;
@@ -1479,7 +1499,8 @@ export function downloadDigitalProductPdf(title: string, subtitle: string, categ
   doc.setFontSize(12);
   doc.setTextColor(225, 220, 245);
   doc.text(`${category}  ·  ${subtitle}`, 24, 134);
-  doc.text(`Author: ${BOOK_AUTHOR_NAME}`, 24, 144);
+  doc.text(`Author: ${resolveBookAuthor(settings)}`, 24, 144);
+  doc.text(`Lead Instructor: ${resolveLeadInstructor(settings)} (${resolveLeadInstructorTitle(settings)})`, 24, 152);
   doc.text(`${settings.officialEmail}  ·  ${settings.whatsappNumber}`, 24, 266);
 
   // Page 2: Execution Framework
