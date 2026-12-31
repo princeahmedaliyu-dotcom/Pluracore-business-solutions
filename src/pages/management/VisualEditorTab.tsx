@@ -42,13 +42,15 @@ import {
 import { formatDateTime } from '../../lib/format';
 
 const SECTION_LABELS: Record<string, string> = {
-  hero: 'Hero & Domain Search',
-  domains: 'Domain Pricing Strip',
-  videos: 'Promotional Video Campaigns',
-  services: 'Featured Business Services',
-  products: 'Digital Products & Kits',
-  academy: 'Digital Academy Spotlight',
-  testimonials: 'Client & Graduate Testimonials',
+  hero: 'Hero Banner',
+  divisions: '7 Core Service Divisions',
+  software: 'Software & Digital Products',
+  'web-development': 'Website Design & Development',
+  academy: 'Pluracore Academy Spotlight',
+  career: 'CV, Portfolio & Interview Prep',
+  consulting: 'Consulting & Business Analytics',
+  projects: 'Selected Projects',
+  faq: 'Frequently Asked Questions',
 };
 
 const EXTRA_SECTIONS: Array<{ key: string; label: string }> = [
@@ -701,11 +703,11 @@ export const VisualEditorTab: React.FC = () => {
           <div className="bg-white rounded-xl border border-zinc-200 p-6 space-y-3">
             <h3 className="font-display text-base font-bold text-zinc-900">Navigation Menu Labels</h3>
             <p className="text-xs text-zinc-500">Rename top header menu items without touching code.</p>
-            {(['domains', 'services', 'academy', 'about', 'contact'] as const).map((k) => (
+            {(['services', 'academy', 'portfolio', 'insights', 'about', 'contact'] as const).map((k) => (
               <div key={k}>
                 <label className="block text-xs font-medium text-zinc-700 capitalize mb-1">{k} Link Label</label>
                 <input
-                  value={draft.navLabels[k]}
+                  value={draft.navLabels[k] || ''}
                   onChange={(e) => setDraft({ ...draft, navLabels: { ...draft.navLabels, [k]: e.target.value } })}
                   className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg"
                 />

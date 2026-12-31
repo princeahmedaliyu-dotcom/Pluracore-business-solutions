@@ -57,8 +57,6 @@ export function resolveToolKind(service: Pick<ServiceItem, 'id' | 'category' | '
     case 'srv-ops-mgmt':
     case 'srv-hr-admin':
       return 'business_doc';
-    case 'srv-domain-setup':
-      return 'dns_setup';
     case 'srv-web-dev':
     case 'srv-web-mgmt':
     case 'srv-digital-biz':
@@ -86,7 +84,6 @@ export function resolveToolKind(service: Pick<ServiceItem, 'id' | 'category' | '
       const hay = `${service.title} ${service.category}`.toLowerCase();
       if (hay.includes('customer') || hay.includes('support')) return 'customer_service';
       if (hay.includes('registration') || hay.includes('cac')) return 'company_reg';
-      if (hay.includes('domain') || hay.includes('dns')) return 'dns_setup';
       if (hay.includes('web') || hay.includes('site')) return 'web_scope';
       if (hay.includes('market') || hay.includes('social')) return 'marketing_roi';
       if (hay.includes('design') || hay.includes('brand')) return 'brand_brief';
@@ -206,9 +203,9 @@ export const ServiceAutomationModal: React.FC<Props> = ({ open, service, onClose
   // 4. DNS Setup state
   const [dns, setDns] = useState({
     domain: 'yourbusiness.com.ng',
-    serverIp: '102.212.244.10',
+    serverIp: '[CLIENT_SERVER_IP]',
     mailProvider: 'Google Workspace',
-    webHost: 'Pluracore Cloud Hosting',
+    webHost: 'Configure Hosting Provider',
   });
 
   // 5. Website Scope state
@@ -447,11 +444,11 @@ export const ServiceAutomationModal: React.FC<Props> = ({ open, service, onClose
         `DOMAIN DNS & NAMESERVER CONFIGURATION PACK`,
         `Domain: ${cleanDom}  |  Hosting: ${dns.webHost}  |  Mail: ${dns.mailProvider}`,
         ``,
-        `NAMESERVERS:`,
-        `NS1: ns1.pluracore-dns.net`,
-        `NS2: ns2.pluracore-dns.net`,
+        `NAMESERVERS (TEMPLATE — REPLACE WITH PROVIDER-ASSIGNED NS):`,
+        `NS1: [PROVIDER_ASSIGNED_NS1]`,
+        `NS2: [PROVIDER_ASSIGNED_NS2]`,
         ``,
-        `DNS ZONE RECORDS:`,
+        `DNS ZONE RECORDS (TEMPLATE):`,
         `A      @      ${dns.serverIp}          (TTL 3600)`,
         `CNAME  www    ${cleanDom}              (TTL 3600)`,
         mxBlock,

@@ -127,7 +127,7 @@ export const ServicesPage: React.FC = () => {
                 'srv-cs-outsource',
                 'srv-company-reg',
                 'srv-biz-docs',
-                'srv-domain-setup',
+                'srv-web-dev',
                 'srv-digital-mkt',
                 'srv-copywriting',
                 'srv-data-analysis',

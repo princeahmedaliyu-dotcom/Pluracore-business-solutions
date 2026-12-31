@@ -149,11 +149,13 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() <= 128
         && data.paymentReference is string && data.paymentReference.size() >= 4 && data.paymentReference.size() <= 60
         && data.totalAmount is number && data.totalAmount >= 0
-        && data.status in ['awaiting_payment', 'pending_verification', 'verified', 'rejected', 'in_progress', 'completed']
+        && data.status in ['awaiting_payment', 'pending_verification', 'payment_confirmed', 'funding_required', 'processing', 'verified', 'registered', 'rejected', 'failed', 'refund_pending', 'in_progress', 'completed']
         && (!('evidenceName' in data) || (data.evidenceName is string && data.evidenceName.size() <= 200))
         && (!('evidenceUrl' in data) || (data.evidenceUrl is string && data.evidenceUrl.size() <= 250000))
         && (!('transactionRef' in data) || (data.transactionRef is string && data.transactionRef.size() <= 120))
-        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 600));
+        && (!('gatewayReference' in data) || (data.gatewayReference is string && data.gatewayReference.size() <= 120))
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 600))
+        && (!('refundReason' in data) || (data.refundReason is string && data.refundReason.size() <= 500));
     }
 
     function isValidEnrollment(data) {
@@ -395,8 +397,58 @@ service cloud.firestore {
       allow create: if isValidId(domainId) && isSignedIn() && (
         isManagement() || (incoming().userId == request.auth.uid && incoming().status == 'pending_payment')
       );
-      allow update: if isValidId(domainId) && isManagement();
+      allow update: if isValidId(domainId) && isSignedIn() && (
+        isManagement() ||
+        (
+          existing().userId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['registrantContact', 'autoRenew', 'transferDirection', 'updatedAt'])
+        )
+      );
       allow delete: if isValidId(domainId) && isManagement();
+    }
+
+    // Payment & Webhook Idempotency Events (Management only; prevents duplicate fulfillment)
+    match /paymentEvents/{eventId} {
+      allow get, list: if isManagement();
+      allow create: if isValidId(eventId) && isManagement();
+      allow update, delete: if false;
+    }
+
+    // Hosting Packages (publicly readable; only Management can create/edit/delete)
+    match /hostingPackages/{packageId} {
+      allow get, list: if true;
+      allow create, update, delete: if isValidId(packageId) && isManagement();
+    }
+
+    // Hosting Accounts (strictly owner or Management; customer can only create pending_payment)
+    match /hostingAccounts/{accountId} {
+      allow get: if isValidId(accountId) && isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        (isVerifiedEmail() && 'ownerEmail' in existing() && existing().ownerEmail.lower() == request.auth.token.email.lower()) ||
+        isManagement()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (isVerifiedEmail() && resource.data.ownerEmail.lower() == request.auth.token.email.lower()) ||
+        isManagement()
+      );
+      allow create: if isValidId(accountId) && isSignedIn() && (
+        isManagement() || (incoming().userId == request.auth.uid && incoming().status == 'pending_payment')
+      );
+      allow update: if isValidId(accountId) && isSignedIn() && (
+        isManagement() ||
+        (
+          existing().userId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subdomains', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(accountId) && isManagement();
+    }
+
+    // Hosting & Registrar Provisioning Logs (Management only)
+    match /provisioningLogs/{logId} {
+      allow get, list: if isManagement();
+      allow create, delete: if isValidId(logId) && isManagement();
     }
 
     // Enrollments (applicants submit pending form; Management & authorized Staff manage student affairs; ONLY Management deletes)

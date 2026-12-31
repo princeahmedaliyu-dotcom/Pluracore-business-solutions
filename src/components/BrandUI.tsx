@@ -104,14 +104,17 @@ export const Modal: React.FC<{
 
 export function statusTextStyle(status: string): string {
   const s = status.toLowerCase();
-  if (['verified', 'approved', 'completed', 'active', 'available', 'resolved'].includes(s)) {
+  if (['verified', 'approved', 'completed', 'active', 'available', 'resolved', 'registered', 'payment_confirmed'].includes(s)) {
     return 'text-emerald-700 font-semibold';
   }
-  if (['pending_verification', 'pending_approval', 'in_progress', 'in_review', 'pending_registrar', 'submitted', 'renewal_due', 'transfer_pending'].includes(s)) {
+  if (['pending_verification', 'pending_approval', 'in_progress', 'in_review', 'submitted', 'pending', 'sandbox', 'processing', 'refund_pending'].includes(s)) {
     return 'text-amber-700 font-semibold';
   }
-  if (['rejected', 'registered', 'suspended'].includes(s)) {
+  if (['rejected', 'suspended', 'failed'].includes(s)) {
     return 'text-red-700 font-semibold';
+  }
+  if (['not_configured'].includes(s)) {
+    return 'text-slate-600 font-semibold';
   }
   return 'text-zinc-600 font-medium';
 }

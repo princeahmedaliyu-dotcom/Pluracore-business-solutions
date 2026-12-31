@@ -56,9 +56,9 @@ interface Props {
 }
 
 interface IntegrationStatusResponse {
-  registrar?: { configured: boolean; provider: string; lookupMode: string; requiredEnvVars: string[] };
-  email?: { configured: boolean; provider: string; requiredEnvVars: string[] };
-  gemini?: { configured: boolean; requiredEnvVars: string[] };
+  payment?: { configured: boolean; provider: string; mode: string; requiredEnv: string[] };
+  email?: { configured: boolean; provider: string; requiredEnv: string[] };
+  contentGenerator?: { configured: boolean; provider: string; requiredEnv: string[] };
 }
 
 type StaffFormState = {
@@ -1219,12 +1219,12 @@ export const PeopleAndToolsTab: React.FC<Props> = ({
           </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50 space-y-2">
-              <p className="text-sm font-bold text-zinc-900">Domain Registrar Reseller</p>
-              <p className={`text-xs font-semibold ${integrations?.registrar?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>
-                {integrations?.registrar?.configured ? `Active (${integrations.registrar.provider})` : 'Lookup active (RDAP/DNS) — API keys required for automated purchase'}
+              <p className="text-sm font-bold text-zinc-900">Online Checkout (Paystack)</p>
+              <p className={`text-xs font-semibold ${integrations?.payment?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                {integrations?.payment?.configured ? `Active (${integrations.payment.provider} · ${integrations.payment.mode})` : 'Manual bank transfer active — add key for online checkout'}
               </p>
               <p className="font-mono text-[11px] text-zinc-600">
-                {(integrations?.registrar?.requiredEnvVars || ['REGISTRAR_PROVIDER', 'REGISTRAR_RESELLER_ID', 'REGISTRAR_API_KEY', 'REGISTRAR_TEST_MODE']).join(', ')}
+                {(integrations?.payment?.requiredEnv || ['PAYSTACK_SECRET_KEY', 'APP_URL']).join(', ')}
               </p>
             </div>
             <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50 space-y-2">
@@ -1233,16 +1233,16 @@ export const PeopleAndToolsTab: React.FC<Props> = ({
                 {integrations?.email?.configured ? `Active (${integrations.email.provider})` : 'Credentials needed for automated emails'}
               </p>
               <p className="font-mono text-[11px] text-zinc-600">
-                {(integrations?.email?.requiredEnvVars || ['EMAIL_PROVIDER', 'EMAIL_API_KEY', 'EMAIL_FROM']).join(', ')}
+                {(integrations?.email?.requiredEnv || ['EMAIL_API_KEY', 'EMAIL_FROM']).join(', ')}
               </p>
             </div>
             <div className="p-4 rounded-xl border border-zinc-200 bg-zinc-50 space-y-2">
-              <p className="text-sm font-bold text-zinc-900">AI Curriculum Outline Helper</p>
-              <p className={`text-xs font-semibold ${integrations?.gemini?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>
-                {integrations?.gemini?.configured ? 'Active (Gemini 2.5 Flash)' : 'Server key not set'}
+              <p className="text-sm font-bold text-zinc-900">Course Outline Helper</p>
+              <p className={`text-xs font-semibold ${integrations?.contentGenerator?.configured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                {integrations?.contentGenerator?.configured ? 'Active (Gemini API)' : 'Server key not set'}
               </p>
               <p className="font-mono text-[11px] text-zinc-600">
-                {(integrations?.gemini?.requiredEnvVars || ['GEMINI_API_KEY']).join(', ')}
+                {(integrations?.contentGenerator?.requiredEnv || ['GEMINI_API_KEY']).join(', ')}
               </p>
             </div>
           </div>

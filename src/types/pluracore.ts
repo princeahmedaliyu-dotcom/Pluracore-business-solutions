@@ -8,11 +8,20 @@ export type UserRole =
 
 export type AppRoute =
   | 'home'
-  | 'domains'
   | 'services'
   | 'academy'
+  | 'business-solutions'
+  | 'software'
+  | 'web-development'
+  | 'cv-services'
+  | 'interview-training'
+  | 'business-analytics'
+  | 'portfolio'
+  | 'insights'
   | 'about'
   | 'contact'
+  | 'privacy'
+  | 'terms'
   | 'page'
   | 'customer-portal'
   | 'student-portal'
@@ -92,7 +101,18 @@ export interface PromoVideoConfig {
   thumbnailUrl: string;
   videoUrl: string;
   ctaLabel: string;
-  ctaRoute: 'domains' | 'services' | 'academy' | 'contact';
+  ctaRoute:
+    | 'services'
+    | 'academy'
+    | 'business-solutions'
+    | 'software'
+    | 'web-development'
+    | 'cv-services'
+    | 'interview-training'
+    | 'business-analytics'
+    | 'portfolio'
+    | 'insights'
+    | 'contact';
   displayOrder: number;
 }
 
@@ -156,17 +176,12 @@ export interface SiteSettings {
   seoTitle: string;
   seoDescription: string;
   navLabels: {
-    domains: string;
     services: string;
     academy: string;
+    portfolio?: string;
+    insights?: string;
     about: string;
     contact: string;
-  };
-  registrarConfig: {
-    provider: 'ResellerClub' | 'OpenSRS' | 'Manual';
-    resellerIdLabel: string;
-    markupPercent: number;
-    autoQueueOrders: boolean;
   };
   defaultGoogleMeetUrl?: string;
   defaultBookAuthor?: string;
@@ -277,7 +292,7 @@ export interface ProductItem {
 
 export interface CartItem {
   id: string;
-  kind: 'domain' | 'service' | 'product' | 'course';
+  kind: 'service' | 'product' | 'course';
   title: string;
   subtitle?: string;
   price: number;
@@ -285,11 +300,30 @@ export interface CartItem {
   meta?: Record<string, string | number>;
 }
 
+export interface RegistrantContact {
+  firstName: string;
+  lastName: string;
+  organization?: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  state?: string;
+  postalCode?: string;
+  country: string;
+}
+
 export type OrderStatus =
   | 'awaiting_payment'
   | 'pending_verification'
+  | 'payment_confirmed'
+  | 'funding_required'
+  | 'processing'
   | 'verified'
+  | 'registered'
   | 'rejected'
+  | 'failed'
+  | 'refund_pending'
   | 'in_progress'
   | 'completed';
 
@@ -299,13 +333,22 @@ export interface Order {
   customerName: string;
   customerEmail: string;
   items: CartItem[];
+  subtotalAmount?: number;
+  gatewayFee?: number;
   totalAmount: number;
+  wholesaleCost?: number;
+  markupAmount?: number;
   currency: string;
   paymentReference: string;
+  paymentMethod?: 'bank_transfer' | 'paystack';
+  gatewayReference?: string;
   selectedBankId?: string;
   selectedBankName?: string;
   selectedAccountNumber?: string;
+  registrantContact?: RegistrantContact;
   status: OrderStatus;
+  refundStatus?: 'none' | 'refund_pending' | 'refunded';
+  refundReason?: string;
   evidenceName?: string;
   evidenceUrl?: string;
   paymentNote?: string;
@@ -314,6 +357,23 @@ export interface Order {
   createdAt: string;
   updatedAt: string;
 }
+
+export type DomainStatus =
+  | 'pending_payment'
+  | 'payment_confirmed'
+  | 'funding_required'
+  | 'processing'
+  | 'pending_registrar'
+  | 'pending_provisioning'
+  | 'not_configured'
+  | 'sandbox'
+  | 'registered'
+  | 'active'
+  | 'transfer_pending'
+  | 'renewal_due'
+  | 'failed'
+  | 'refund_pending'
+  | 'suspended';
 
 export interface DomainRecord {
   id: string;
@@ -324,15 +384,103 @@ export interface DomainRecord {
   extension: string;
   action: 'register' | 'renew' | 'transfer';
   price: number;
-  status: 'pending_payment' | 'pending_registrar' | 'active' | 'transfer_pending' | 'renewal_due';
+  wholesaleCost?: number;
+  markupAmount?: number;
+  status: DomainStatus;
+  registrantContact?: RegistrantContact;
+  authCode?: string;
+  transferDirection?: 'in' | 'out';
+  autoRenew?: boolean;
+  registrarProvider?: string;
+  registrarOrderId?: string;
+  dnsProvider?: string;
+  dnsZoneId?: string;
+  dnsVerified?: boolean;
+  sslStatus?: 'active' | 'pending' | 'failed' | 'not_configured';
   nameservers?: string;
   cpanelUrl?: string;
   accessNotes?: string;
+  lastCheckedAt?: string;
+  errorMessage?: string;
   grantedBy?: string;
   grantedAt?: string;
   revoked?: boolean;
   registeredAt: string;
   expiresAt: string;
+}
+
+export type HostingAccountStatus =
+  | 'pending_payment'
+  | 'pending_provisioning'
+  | 'not_configured'
+  | 'sandbox'
+  | 'active'
+  | 'suspended'
+  | 'failed';
+
+export interface HostingPackage {
+  id: string;
+  name: string;
+  description: string;
+  monthlyPrice: number;
+  annualPrice: number;
+  renewalPrice: number;
+  currency: string;
+  storageGb: number;
+  bandwidthGb: number;
+  maxWebsites: number;
+  maxSubdomains: number;
+  emailHosting: boolean;
+  sslIncluded: boolean;
+  backupsIncluded: boolean;
+  active: boolean;
+  featured?: boolean;
+  updatedAt: string;
+}
+
+export interface HostingAccount {
+  id: string;
+  userId: string;
+  ownerEmail: string;
+  orderId?: string;
+  packageId: string;
+  packageName: string;
+  billingCycle: 'monthly' | 'annual';
+  domainName: string;
+  subdomains?: string[];
+  provider: string;
+  projectId?: string | null;
+  deploymentUrl?: string | null;
+  dnsTargetType?: 'A' | 'CNAME' | null;
+  dnsTargetValue?: string | null;
+  dnsVerified: boolean;
+  sslStatus: 'active' | 'pending' | 'failed' | 'not_configured';
+  storageLimitGb: number;
+  storageUsedMb?: number;
+  bandwidthLimitGb: number;
+  bandwidthUsedGb?: number;
+  maxWebsites: number;
+  maxSubdomains: number;
+  emailHosting: boolean;
+  backupsIncluded: boolean;
+  status: HostingAccountStatus;
+  lastError?: string;
+  lastCheckedAt?: string;
+  createdAt: string;
+  expiresAt: string;
+  updatedAt: string;
+}
+
+export interface ProvisioningLog {
+  id: string;
+  domainName: string;
+  orderId?: string;
+  hostingAccountId?: string;
+  step: string;
+  status: 'completed' | 'not_configured' | 'pending_verification' | 'failed' | 'sandbox';
+  message: string;
+  actorEmail?: string;
+  createdAt: string;
 }
 
 export interface CourseModule {
@@ -597,7 +745,7 @@ export interface NotificationItem {
   userId: string;
   title: string;
   body: string;
-  type: 'payment' | 'academy' | 'domain' | 'task' | 'system';
+  type: 'payment' | 'academy' | 'task' | 'system';
   read: boolean;
   createdAt: string;
 }

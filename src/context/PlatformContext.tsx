@@ -33,7 +33,6 @@ import {
 } from '../lib/firebase';
 import {
   DEFAULT_COURSES,
-  DEFAULT_DOMAIN_EXTENSIONS,
   DEFAULT_PRODUCTS,
   DEFAULT_SERVICES,
   DEFAULT_SITE_SETTINGS,
@@ -44,7 +43,6 @@ import {
   AppRoute,
   CartItem,
   Course,
-  DomainExtension,
   Order,
   PaymentAccount,
   ProductItem,
@@ -89,7 +87,6 @@ interface PlatformContextValue {
   settings: SiteSettings;
   pages: SitePage[];
   paymentAccounts: PaymentAccount[];
-  extensions: DomainExtension[];
   services: ServiceItem[];
   products: ProductItem[];
   courses: Course[];
@@ -118,7 +115,10 @@ interface PlatformContextValue {
   notify: (message: string, tone?: 'success' | 'error' | 'info') => void;
   toast: ToastState | null;
   clearToast: () => void;
-  createOrderFromCart: () => Promise<Order>;
+  createOrderFromCart: (options?: {
+    paymentMethod?: 'bank_transfer' | 'paystack';
+    includeGatewayFee?: boolean;
+  }) => Promise<Order>;
 }
 
 const PlatformContext = createContext<PlatformContextValue | null>(null);
@@ -134,11 +134,20 @@ function parseHash(): { route: AppRoute; slug: string | null } {
   }
   const valid: AppRoute[] = [
     'home',
-    'domains',
     'services',
     'academy',
+    'business-solutions',
+    'software',
+    'web-development',
+    'cv-services',
+    'interview-training',
+    'business-analytics',
+    'portfolio',
+    'insights',
     'about',
     'contact',
+    'privacy',
+    'terms',
     'customer-portal',
     'student-portal',
     'staff-portal',
@@ -186,7 +195,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
   const [pages, setPages] = useState<SitePage[]>([]);
   const [paymentAccounts, setPaymentAccounts] = useState<PaymentAccount[]>(OFFICIAL_PAYMENT_ACCOUNTS);
-  const [extensions, setExtensions] = useState<DomainExtension[]>(DEFAULT_DOMAIN_EXTENSIONS);
   const [services, setServices] = useState<ServiceItem[]>(DEFAULT_SERVICES);
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
   const [courses, setCourses] = useState<Course[]>(DEFAULT_COURSES);
@@ -270,7 +278,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...remote,
           logoUrl,
           navLabels: { ...prev.navLabels, ...(remote.navLabels || {}) },
-          registrarConfig: { ...prev.registrarConfig, ...(remote.registrarConfig || {}) },
         }));
       }
     } catch {
@@ -278,16 +285,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     try {
-      const [extSnap, srvSnap, prodSnap, crsSnap, pgSnap] = await Promise.all([
-        getDocs(query(collection(db, 'domainExtensions'), limit(50))),
+      const [srvSnap, prodSnap, crsSnap, pgSnap] = await Promise.all([
         getDocs(query(collection(db, 'services'), where('published', '==', true), limit(50))),
         getDocs(query(collection(db, 'products'), where('published', '==', true), limit(40))),
         getDocs(query(collection(db, 'courses'), where('published', '==', true), limit(40))),
         getDocs(query(collection(db, 'sitePages'), where('published', '==', true), limit(25))),
       ]);
-      if (!extSnap.empty) {
-        setExtensions(extSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DomainExtension, 'id'>) })));
-      }
       if (!srvSnap.empty || remoteCatalogManaged) {
         setServices(
           srvSnap.docs
@@ -748,9 +751,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     OFFICIAL_PAYMENT_ACCOUNTS.forEach((acc) => {
       batch1.set(doc(db, 'paymentAccounts', acc.id), { ...acc, updatedAt: now });
     });
-    DEFAULT_DOMAIN_EXTENSIONS.forEach((ext) => {
-      batch1.set(doc(db, 'domainExtensions', ext.id), ext);
-    });
     await batch1.commit();
 
     const batch2 = writeBatch(db);
@@ -768,13 +768,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     await batch3.commit();
 
-    await logAudit('CATALOG_INITIALIZED', 'Database', 'Published official settings, 3 payment accounts, 21 extensions, 26 services, 4 products, and 20 academy courses.');
+    await logAudit('CATALOG_INITIALIZED', 'Database', 'Published official settings, 3 payment accounts, core services, digital products, and academy courses.');
     await refreshPublicData();
     await refreshPaymentAccounts();
     notify('Central Pluracore database initialized with all official records.', 'success');
   }, [isManagement, logAudit, notify, refreshPaymentAccounts, refreshPublicData, settings]);
 
-  const createOrderFromCart = useCallback(async (): Promise<Order> => {
+  const createOrderFromCart = useCallback(async (options?: {
+    paymentMethod?: 'bank_transfer' | 'paystack';
+    includeGatewayFee?: boolean;
+  }): Promise<Order> => {
     if (!firebaseUser || !profile) {
       openAuthModal('customer');
       throw new Error('Please sign in or create an account before placing an order.');
@@ -782,10 +785,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (cart.length === 0) {
       throw new Error('Your shopping cart is empty.');
     }
+
     const orderId = makeSafeId('ord');
     const now = new Date().toISOString();
     const refCode = `PLR-${now.slice(2, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    const totalAmount = cart.reduce((s, item) => s + item.price, 0);
+    const subtotalAmount = cart.reduce((s, item) => s + item.price, 0);
+    const gatewayFee =
+      options?.paymentMethod === 'paystack' && options?.includeGatewayFee
+        ? Math.min(2000, Math.round(subtotalAmount * 0.015 + (subtotalAmount >= 2500 ? 100 : 0)))
+        : 0;
+    const totalAmount = subtotalAmount + gatewayFee;
 
     const newOrder: Order = {
       id: orderId,
@@ -793,34 +802,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       customerName: profile.fullName,
       customerEmail: profile.email,
       items: cart,
+      subtotalAmount,
+      gatewayFee,
       totalAmount,
       currency: 'NGN',
       paymentReference: refCode,
+      paymentMethod: options?.paymentMethod || 'bank_transfer',
       status: 'awaiting_payment',
+      refundStatus: 'none',
       createdAt: now,
       updatedAt: now,
     };
 
     try {
       await setDoc(doc(db, 'orders', orderId), newOrder);
-      // Create linked pending domain records & student enrollments
+      // Create linked pending student enrollments for academy courses
       for (const item of cart) {
-        if (item.kind === 'domain') {
-          const domId = makeSafeId('dom');
-          const exp = new Date();
-          exp.setFullYear(exp.getFullYear() + 1);
-          await setDoc(doc(db, 'domainRecords', domId), {
-            userId: firebaseUser.uid,
-            orderId,
-            domainName: String(item.meta?.domain || item.title),
-            extension: String(item.meta?.extension || '.com'),
-            action: (item.meta?.action as 'register' | 'renew' | 'transfer') || 'register',
-            price: item.price,
-            status: 'pending_payment',
-            registeredAt: now,
-            expiresAt: exp.toISOString(),
-          });
-        }
         if (item.kind === 'course') {
           const enrId = makeSafeId('enr');
           await setDoc(doc(db, 'enrollments', enrId), {
@@ -840,7 +837,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       clearCart();
       setCartOpen(false);
-      notify(`Order ${refCode} created. Select a payment bank to complete transfer.`, 'success');
+      notify(`Order ${refCode} created. Complete payment via Paystack or official bank transfer.`, 'success');
       return newOrder;
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
@@ -866,7 +863,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         settings,
         pages,
         paymentAccounts,
-        extensions,
         services,
         products,
         courses,

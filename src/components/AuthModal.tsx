@@ -39,7 +39,7 @@ export const AuthModal: React.FC = () => {
   }, [authModalOpen, authModalMode]);
 
   const portalMeta = {
-    customer: { title: 'Customer Portal', icon: UserCheck, desc: 'Purchase domains, services, digital products, and track orders.' },
+    customer: { title: 'Customer Portal', icon: UserCheck, desc: 'Purchase services, software solutions, digital products, and track orders.' },
     student: { title: 'Student Portal (Academy)', icon: GraduationCap, desc: 'Inside Academy Portal: registered courses, textbooks, assigned staff & classmates chat.' },
     staff: { title: 'Staff Portal', icon: Briefcase, desc: 'Authorized Pluracore employees and instructors workspace.' },
     management: { title: 'Management Portal', icon: ShieldCheck, desc: 'Executive control center for administrators only.' },

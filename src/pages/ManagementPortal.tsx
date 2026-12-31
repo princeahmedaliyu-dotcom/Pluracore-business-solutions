@@ -28,7 +28,6 @@ import {
   Certificate,
   ClassSchedule,
   DirectMessage,
-  DomainRecord,
   Enrollment,
   ForumPost,
   LibraryResource,
@@ -65,7 +64,6 @@ export const ManagementPortal: React.FC = () => {
     seedInitialCatalog,
     services,
     courses,
-    extensions,
     paymentAccounts,
     navigate,
     notify,
@@ -76,7 +74,6 @@ export const ManagementPortal: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
-  const [domainRecords, setDomainRecords] = useState<DomainRecord[]>([]);
   const [classSchedules, setClassSchedules] = useState<ClassSchedule[]>([]);
   const [submissions, setSubmissions] = useState<AssignmentSubmission[]>([]);
   const [forumPosts, setForumPosts] = useState<ForumPost[]>([]);
@@ -97,7 +94,7 @@ export const ManagementPortal: React.FC = () => {
     if (!firebaseUser || !isSuperAdmin) return;
     setLoading(true);
     try {
-      const [ordS, usrS, enrS, tskS, tktS, docS, audS, domS, clsS, subS, postS, msgS, annS, certS, mediaS, libS, staffS] = await Promise.all([
+      const [ordS, usrS, enrS, tskS, tktS, docS, audS, clsS, subS, postS, msgS, annS, certS, mediaS, libS, staffS] = await Promise.all([
         getDocs(query(collection(db, 'orders'), limit(100))),
         getDocs(query(collection(db, 'users'), limit(100))),
         getDocs(query(collection(db, 'enrollments'), limit(100))),
@@ -105,7 +102,6 @@ export const ManagementPortal: React.FC = () => {
         getDocs(query(collection(db, 'supportTickets'), limit(100))),
         getDocs(query(collection(db, 'businessDocs'), limit(60))),
         getDocs(query(collection(db, 'auditLogs'), limit(60))),
-        getDocs(query(collection(db, 'domainRecords'), limit(100))),
         getDocs(query(collection(db, 'classSchedules'), limit(60))),
         getDocs(query(collection(db, 'assignmentSubmissions'), limit(100))),
         getDocs(query(collection(db, 'forumPosts'), limit(60))),
@@ -123,7 +119,6 @@ export const ManagementPortal: React.FC = () => {
       setTickets(tktS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       setBusinessDocs(docS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BusinessDoc, 'id'>) })));
       setAuditLogs(audS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditLog, 'id'>) })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-      setDomainRecords(domS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DomainRecord, 'id'>) })));
       setClassSchedules(clsS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ClassSchedule, 'id'>) })));
       setSubmissions(subS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AssignmentSubmission, 'id'>) })).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
       setForumPosts(postS.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ForumPost, 'id'>) })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
@@ -307,7 +302,7 @@ export const ManagementPortal: React.FC = () => {
     { id: 'editor', label: 'Visual Website Editor', icon: Paintbrush },
     { id: 'media_hub', label: 'Media, Files & Content Hub', icon: FolderOpen },
     { id: 'payments', label: `Payments & Orders${pendingVerifications ? ` (${pendingVerifications})` : ''}`, icon: CreditCard },
-    { id: 'catalog', label: 'Domains, Services & Academy', icon: Layers },
+    { id: 'catalog', label: 'Services, Products & Academy', icon: Layers },
     { id: 'pdf_templates', label: 'Certs, Transcripts & PDFs', icon: FileText },
     { id: 'people', label: 'Users, Staff & Tools', icon: Users },
   ];
@@ -411,10 +406,9 @@ export const ManagementPortal: React.FC = () => {
                     <h2 className="font-display text-base font-bold text-zinc-900">Direct Portal Access Hub</h2>
                     <span className="text-[11px] font-semibold text-[#4C1D95]">Super Admin Full Access</span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                     {[
                       { label: 'Public Home', route: 'home' as const },
-                      { label: 'Domains', route: 'domains' as const },
                       { label: 'Services', route: 'services' as const },
                       { label: 'Academy', route: 'academy' as const },
                       { label: 'Student Portal', route: 'student-portal' as const },
@@ -438,11 +432,7 @@ export const ManagementPortal: React.FC = () => {
                   <h2 className="font-display text-lg font-bold text-zinc-900 mb-3">
                     Platform Configuration Snapshot
                   </h2>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-sm">
-                    <div className="p-3.5 rounded-lg bg-zinc-50 border border-zinc-200">
-                      <p className="text-xs text-zinc-500">Domain Extensions</p>
-                      <p className="font-mono text-xl font-bold text-zinc-900 tabular-nums">{extensions.length}</p>
-                    </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-sm">
                     <div className="p-3.5 rounded-lg bg-zinc-50 border border-zinc-200">
                       <p className="text-xs text-zinc-500">Published Services</p>
                       <p className="font-mono text-xl font-bold text-zinc-900 tabular-nums">{services.length}</p>
@@ -465,7 +455,7 @@ export const ManagementPortal: React.FC = () => {
                     </div>
                   </div>
                   <p className="text-xs text-zinc-500 mt-4 leading-relaxed">
-                    First-time setup tip: Click <strong>“Publish Official Catalog to DB”</strong> above once to persist all 3 official payment accounts (GTBank, OPay, FCMB), 21 domain extensions, 26 services, 4 digital products, and 20 academy courses into Cloud Firestore.
+                    First-time setup tip: Click <strong>“Publish Official Catalog to DB”</strong> above once to persist official payment accounts (GTBank, OPay, FCMB), services, digital products, and academy courses into Cloud Firestore.
                   </p>
                 </div>
 
@@ -500,7 +490,7 @@ export const ManagementPortal: React.FC = () => {
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
                     <div className="border border-zinc-200 rounded-lg divide-y divide-zinc-100">
                       <div className="px-4 py-2 bg-zinc-50 font-bold text-zinc-700">
-                        Purchases &amp; Domain Orders Awaiting Approval
+                        Purchases &amp; Service Orders Awaiting Approval
                       </div>
                       {orders.filter((o) => o.status === 'pending_verification' || o.status === 'awaiting_payment').slice(0, 5).length === 0 ? (
                         <p className="px-4 py-5 text-zinc-500">All customer orders are currently reviewed.</p>
@@ -642,7 +632,6 @@ export const ManagementPortal: React.FC = () => {
               <CatalogAndAcademyTab
                 users={users}
                 enrollments={enrollments}
-                domainRecords={domainRecords}
                 classSchedules={classSchedules}
                 submissions={submissions}
                 forumPosts={forumPosts}

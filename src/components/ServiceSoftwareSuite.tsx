@@ -96,9 +96,9 @@ const SOFTWARE_APPS: SoftwareDef[] = [
   },
   {
     id: 'dns_mgr',
-    name: 'Domain & DNS Manager',
+    name: 'Website Launch & Email Setup',
     shortTag: 'Zone & Mail Setup',
-    covers: ['Domain Registration & DNS Setup'],
+    covers: ['Website Launch, Client DNS & Email Setup'],
     icon: Globe,
   },
   {
@@ -285,12 +285,12 @@ export const ServiceSoftwareSuite: React.FC<Props> = ({
   const [newOpsTask, setNewOpsTask] = useState({ title: '', client: '', category: 'Virtual Assistance' });
   const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
 
-  // 5. DNS Zone Manager state
-  const [dnsDomain, setDnsDomain] = useState('clientdomain.com.ng');
+  // 5. Website Launch & Email Setup Helper state
+  const [dnsDomain, setDnsDomain] = useState('example-client.org');
   const [dnsPreset, setDnsPreset] = useState<'Google Workspace' | 'Microsoft 365' | 'Zoho Mail' | 'cPanel'>('Google Workspace');
   const [dnsRows, setDnsRows] = useState<DnsRow[]>([
-    { id: 'd1', type: 'A', host: '@', value: '102.212.244.10', ttl: '3600' },
-    { id: 'd2', type: 'CNAME', host: 'www', value: 'clientdomain.com.ng', ttl: '3600' },
+    { id: 'd1', type: 'A', host: '@', value: '[CLIENT_HOSTING_IP]', ttl: '3600' },
+    { id: 'd2', type: 'CNAME', host: 'www', value: 'example-client.org', ttl: '3600' },
     { id: 'd3', type: 'MX', host: '@', value: '1 ASPMX.L.GOOGLE.COM', ttl: '3600' },
     { id: 'd4', type: 'TXT', host: '@', value: 'v=spf1 include:_spf.google.com ~all', ttl: '3600' },
   ]);
@@ -523,7 +523,7 @@ export const ServiceSoftwareSuite: React.FC<Props> = ({
 
   const applyDnsPreset = (preset: typeof dnsPreset) => {
     setDnsPreset(preset);
-    const clean = dnsDomain.replace(/^https?:\/\//i, '').trim() || 'clientdomain.com.ng';
+    const clean = dnsDomain.replace(/^https?:\/\//i, '').trim() || 'example-client.org';
     const mxRows: DnsRow[] =
       preset === 'Google Workspace'
         ? [
@@ -545,7 +545,7 @@ export const ServiceSoftwareSuite: React.FC<Props> = ({
                 { id: 'tx1', type: 'TXT', host: '@', value: 'v=spf1 a mx ~all', ttl: '3600' },
               ];
     setDnsRows([
-      { id: 'd1', type: 'A', host: '@', value: '102.212.244.10', ttl: '3600' },
+      { id: 'd1', type: 'A', host: '@', value: '[CLIENT_SERVER_IP]', ttl: '3600' },
       { id: 'd2', type: 'CNAME', host: 'www', value: clean, ttl: '3600' },
       ...mxRows,
     ]);
@@ -1018,11 +1018,11 @@ export const ServiceSoftwareSuite: React.FC<Props> = ({
             </div>
           )}
 
-          {/* 5. DOMAIN & DNS MANAGER */}
+          {/* 5. WEBSITE LAUNCH & EMAIL SETUP */}
           {activeApp === 'dns_mgr' && (
             <div className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input value={dnsDomain} onChange={(e) => setDnsDomain(e.target.value)} placeholder="domain.com.ng" className="px-3 py-2 border border-zinc-300 rounded-lg font-mono sm:col-span-2" />
+                <input value={dnsDomain} onChange={(e) => setDnsDomain(e.target.value)} placeholder="client-site.example" className="px-3 py-2 border border-zinc-300 rounded-lg font-mono sm:col-span-2" />
                 <select value={dnsPreset} onChange={(e) => applyDnsPreset(e.target.value as typeof dnsPreset)} className="px-3 py-2 border border-zinc-300 rounded-lg bg-white">
                   <option>Google Workspace</option>
                   <option>Microsoft 365</option>
@@ -1057,8 +1057,8 @@ export const ServiceSoftwareSuite: React.FC<Props> = ({
                 <button type="button" onClick={() => { if (!newDns.value.trim()) return; setDnsRows((p) => [...p, { id: `dns-${Date.now()}`, ...newDns, ttl: '3600' }]); setNewDns({ type: 'TXT', host: '@', value: '' }); }} className="px-3 py-1.5 bg-[#4C1D95] text-white font-semibold rounded cursor-pointer">+ Add</button>
               </div>
               <div className="flex gap-2">
-                <button type="button" onClick={() => copyText(`Domain: ${dnsDomain}\nNS1: ns1.pluracore-dns.net\nNS2: ns2.pluracore-dns.net\n\n` + dnsRows.map((r) => `${r.type}  ${r.host}  ${r.value}  TTL ${r.ttl}`).join('\n'), 'dns')} className="px-4 py-2 border border-zinc-300 rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"><Copy className="w-3.5 h-3.5" /> Copy Zone</button>
-                <button type="button" onClick={() => exportPdfReport(`DNS-Setup-${dnsDomain}`, `Domain: ${dnsDomain}\nNS1: ns1.pluracore-dns.net\nNS2: ns2.pluracore-dns.net\n\n` + dnsRows.map((r) => `${r.type} | ${r.host} | ${r.value} | TTL ${r.ttl}`).join('\n'))} className="px-4 py-2 bg-[#4C1D95] text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"><FileDown className="w-3.5 h-3.5" /> Export PDF Pack</button>
+                <button type="button" onClick={() => copyText(`Domain: ${dnsDomain}\nNS1: [PROVIDER_ASSIGNED_NS1]\nNS2: [PROVIDER_ASSIGNED_NS2]\n\n` + dnsRows.map((r) => `${r.type}  ${r.host}  ${r.value}  TTL ${r.ttl}`).join('\n'), 'dns')} className="px-4 py-2 border border-zinc-300 rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"><Copy className="w-3.5 h-3.5" /> Copy Zone</button>
+                <button type="button" onClick={() => exportPdfReport(`DNS-Setup-${dnsDomain}`, `Domain: ${dnsDomain}\nNS1: [PROVIDER_ASSIGNED_NS1]\nNS2: [PROVIDER_ASSIGNED_NS2]\n\n` + dnsRows.map((r) => `${r.type} | ${r.host} | ${r.value} | TTL ${r.ttl}`).join('\n'))} className="px-4 py-2 bg-[#4C1D95] text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-1"><FileDown className="w-3.5 h-3.5" /> Export PDF Pack</button>
               </div>
             </div>
           )}

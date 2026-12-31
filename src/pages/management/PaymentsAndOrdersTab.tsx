@@ -18,7 +18,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
-import { db, makeSafeId } from '../../lib/firebase';
+import { auth, db, makeSafeId } from '../../lib/firebase';
 import { usePlatform } from '../../context/PlatformContext';
 import { formatCurrency, formatDateTime, safeExternalUrl } from '../../lib/format';
 import { downloadReceiptPdf } from '../../lib/pdfGenerator';
@@ -46,87 +46,93 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
     setBankEdits(paymentAccounts);
   }, [paymentAccounts]);
 
-  const verifyOrder = async (order: Order, nextStatus: 'verified' | 'rejected' | 'completed') => {
+  const verifyOrder = async (
+    order: Order,
+    nextStatus: 'verified' | 'rejected' | 'completed' | 'refund_pending'
+  ) => {
     setBusy(true);
     try {
       const now = new Date().toISOString();
-      await updateDoc(doc(db, 'orders', order.id), {
-        status: nextStatus,
-        transactionRef: txRef.trim() || order.transactionRef || '',
-        adminNote: adminNote.trim() || order.adminNote || '',
-        updatedAt: now,
-      });
 
-      // Notify customer persistently
-      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
-        userId: order.userId,
-        title: `Order ${order.paymentReference}: ${formatStatusLabel(nextStatus)}`,
-        body:
-          nextStatus === 'verified'
-            ? 'Your bank transfer has been confirmed. Your official receipt is now ready for download.'
-            : nextStatus === 'rejected'
-            ? adminNote.trim() || 'Your payment proof could not be verified. Please re-upload clear evidence.'
-            : 'Your order has been marked completed.',
-        type: 'payment',
-        read: false,
-        createdAt: now,
-      });
-
-      // If verified, automatically provision & approve linked custom domains + advance enrollments
+      // Idempotent payment ledger record on confirmation
       if (nextStatus === 'verified') {
-        const [domSnap, enrSnap] = await Promise.all([
-          getDocs(query(collection(db, 'domainRecords'), where('orderId', '==', order.id))),
-          getDocs(query(collection(db, 'enrollments'), where('orderId', '==', order.id))),
-        ]);
-        const oneYearLater = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
-        for (const d of domSnap.docs) {
-          const domData = d.data() as { domainName?: string };
-          const dName = (domData.domainName || 'your-domain.com').toLowerCase();
-          const verifyToken = `plr-verify-${d.id.slice(-8).toLowerCase()}`;
-          const nameservers = 'ns1.pluracore.com, ns2.pluracore.com';
-          const cpanelUrl = `https://dns.pluracore.com/manage/${encodeURIComponent(dName)}`;
-          const accessNotes = [
-            `ACTIVE & AUTO-APPROVED FOR ${dName.toUpperCase()}`,
-            `Nameservers: ${nameservers}`,
-            `A Record (@): 198.51.100.42 (TTL: Auto)`,
-            `CNAME (www): ${dName}`,
-            `MX Record (10): mail.${dName}`,
-            `TXT (SPF): v=spf1 mx ~all`,
-            `TXT Verification Token: ${verifyToken}`,
-            `Setup Guide: Point your registrar or DNS host to the nameservers above (or add the A/CNAME/TXT records) to go live within 1–24 hours.`,
-          ].join('\n');
-          await updateDoc(doc(db, 'domainRecords', d.id), {
-            status: 'active',
-            nameservers,
-            cpanelUrl,
-            accessNotes,
-            registeredAt: now,
-            expiresAt: oneYearLater,
-            grantedBy: 'Aliyu Gentle Ahmed (Management)',
-            revoked: false,
-          });
-          await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
-            userId: order.userId,
-            title: `Custom Domain Approved & Active: ${dName}`,
-            body: `Your custom domain ${dName} has been automatically approved! Open Customer Portal → My Domains to copy your Nameservers, DNS A/CNAME/MX/TXT records, and verification token.`,
-            type: 'domain',
-            read: false,
-            createdAt: now,
-          });
-        }
+        const evtId = makeSafeId('pevt');
+        await setDoc(doc(db, 'paymentEvents', evtId), {
+          orderId: order.id,
+          paymentReference: order.paymentReference,
+          amount: order.totalAmount,
+          currency: order.currency,
+          action: 'payment_confirmed',
+          actorEmail: auth.currentUser?.email || '',
+          createdAt: now,
+        });
+      }
+
+      const finalOrderStatus: Order['status'] = nextStatus === 'verified' ? 'verified' : nextStatus;
+
+      if (nextStatus === 'verified') {
+        const enrSnap = await getDocs(query(collection(db, 'enrollments'), where('orderId', '==', order.id)));
         for (const e of enrSnap.docs) {
           await updateDoc(doc(db, 'enrollments', e.id), { status: 'pending_approval', updatedAt: now });
         }
       }
 
-      await logAudit(`ORDER_${nextStatus.toUpperCase()}`, order.paymentReference, `Amount: ${order.totalAmount}, TxRef: ${txRef}`);
+      await updateDoc(doc(db, 'orders', order.id), {
+        status: finalOrderStatus,
+        ...(finalOrderStatus === 'refund_pending' ? { refundStatus: 'refund_pending', refundReason: 'Refund review initiated by Management.' } : {}),
+        transactionRef: txRef.trim() || order.transactionRef || '',
+        adminNote: adminNote.trim() || order.adminNote || '',
+        updatedAt: now,
+      });
+
+      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
+        userId: order.userId,
+        title: `Order ${order.paymentReference}: ${formatStatusLabel(finalOrderStatus)}`,
+        body:
+          finalOrderStatus === 'verified'
+            ? 'Your payment has been confirmed. Your official receipt is now ready.'
+            : finalOrderStatus === 'rejected'
+            ? adminNote.trim() || 'Your payment proof could not be verified. Please re-upload clear evidence.'
+            : `Order status updated to ${formatStatusLabel(finalOrderStatus)}.`,
+        type: 'payment',
+        read: false,
+        createdAt: now,
+      });
+
+      await logAudit(`ORDER_${finalOrderStatus.toUpperCase()}`, order.paymentReference, `Amount: ${order.totalAmount}, TxRef: ${txRef}`);
       setSelectedOrder(null);
       setTxRef('');
       setAdminNote('');
       await onRefresh();
-      notify(`Order ${order.paymentReference} marked ${nextStatus}.`, 'success');
+      notify(`Order ${order.paymentReference} → ${formatStatusLabel(finalOrderStatus)}.`, finalOrderStatus === 'refund_pending' ? 'error' : 'success');
     } catch {
       notify('Could not update order status.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const markOrderRefunded = async (order: Order) => {
+    setBusy(true);
+    try {
+      const now = new Date().toISOString();
+      await updateDoc(doc(db, 'orders', order.id), {
+        status: 'rejected',
+        refundStatus: 'refunded',
+        adminNote: adminNote.trim() || 'Refund completed to customer.',
+        updatedAt: now,
+      });
+      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
+        userId: order.userId,
+        title: `Refund Completed: ${order.paymentReference}`,
+        body: adminNote.trim() || 'Your refund has been processed by Pluracore Management.',
+        type: 'payment',
+        read: false,
+        createdAt: now,
+      });
+      setSelectedOrder(null);
+      await onRefresh();
+      notify(`Marked ${order.paymentReference} as refunded.`, 'info');
     } finally {
       setBusy(false);
     }
@@ -187,7 +193,7 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
 
   // Financial report aggregates
   const verifiedTotal = orders
-    .filter((o) => ['verified', 'in_progress', 'completed'].includes(o.status))
+    .filter((o) => ['verified', 'payment_confirmed', 'funding_required', 'processing', 'registered', 'in_progress', 'completed'].includes(o.status))
     .reduce((s, o) => s + o.totalAmount, 0);
   const pendingTotal = orders
     .filter((o) => o.status === 'pending_verification')
@@ -260,10 +266,16 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
               className="px-3 py-1.5 text-xs border border-zinc-300 rounded-lg bg-white"
             >
               <option value="all">All Statuses</option>
-              <option value="awaiting_payment">Awaiting Payment</option>
+              <option value="awaiting_payment">Pending Payment</option>
               <option value="pending_verification">Pending Verification</option>
+              <option value="payment_confirmed">Payment Confirmed</option>
+              <option value="funding_required">Funding Required</option>
+              <option value="processing">Processing</option>
+              <option value="registered">Registered</option>
               <option value="verified">Verified</option>
               <option value="completed">Completed</option>
+              <option value="failed">Failed</option>
+              <option value="refund_pending">Refund Pending</option>
               <option value="rejected">Rejected</option>
             </select>
           </div>
@@ -497,10 +509,15 @@ export const PaymentsAndOrdersTab: React.FC<Props> = ({ orders, onRefresh }) => 
               </button>
               <button
                 disabled={busy}
-                onClick={() => verifyOrder(selectedOrder, 'rejected')}
+                onClick={() =>
+                  selectedOrder.status === 'refund_pending'
+                    ? markOrderRefunded(selectedOrder)
+                    : verifyOrder(selectedOrder, 'rejected')
+                }
                 className="py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <XCircle className="w-4 h-4" /> Reject
+                <XCircle className="w-4 h-4" />
+                {selectedOrder.status === 'refund_pending' ? 'Mark Refunded' : 'Reject'}
               </button>
             </div>
           </div>

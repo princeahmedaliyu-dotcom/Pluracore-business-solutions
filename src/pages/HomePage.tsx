@@ -1,726 +1,698 @@
 import React, { useState } from 'react';
 import {
-  Search,
   ArrowRight,
-  Play,
-  Globe,
   CheckCircle2,
-  BookOpen,
-  FileText,
-  Layers,
+  ChevronDown,
+  ChevronUp,
+  Mail,
+  MessageSquare,
 } from 'lucide-react';
+import { addDoc, collection } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { usePlatform } from '../context/PlatformContext';
-import { Modal, SafeImage } from '../components/BrandUI';
-import { DirectContactDesk } from '../components/DirectContactDesk';
-import { formatCurrency, safeExternalUrl } from '../lib/format';
-import { PromoVideoConfig } from '../types/pluracore';
+import { PLURACORE_ASSETS } from '../data/defaults';
+import {
+  AUTHORSHIP_LINE,
+  BRAND_SUPPORTING_STATEMENT,
+  BRAND_TAGLINE,
+  CORE_DIVISIONS,
+  CV_INTERNATIONAL_FORMATS,
+  HOME_FAQS,
+  SELECTED_PROJECTS,
+  SOFTWARE_PRODUCTS,
+  SoftwareStatus,
+} from '../data/divisions';
+
+const STATUS_STYLE: Record<SoftwareStatus, { label: string; className: string }> = {
+  developed: {
+    label: 'Developed',
+    className: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  in_development: {
+    label: 'In Development',
+    className: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  available_on_request: {
+    label: 'Available on Request',
+    className: 'bg-purple-50 text-[#4C1D95] border-purple-200',
+  },
+};
 
 export const HomePage: React.FC = () => {
-  const {
-    settings,
-    extensions,
-    services,
-    products,
-    courses,
-    navigate,
-    openAuthModal,
-    addToCart,
-  } = usePlatform();
+  const { settings, courses, profile: user, navigate, notify: showToast } = usePlatform();
+  const [openFaq, setOpenFaq] = useState<string>(HOME_FAQS[0].id);
 
-  const [domainInput, setDomainInput] = useState('');
-  const [activeVideo, setActiveVideo] = useState<PromoVideoConfig | null>(null);
-  const [activeFlyer, setActiveFlyer] = useState<{ title: string; subtitle: string; src: string } | null>(null);
+  // Consultation / enquiry form state
+  const [fullName, setFullName] = useState(user?.fullName || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [topic, setTopic] = useState('Business Solutions & Consulting');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedNotice, setSubmittedNotice] = useState('');
 
-  const promotionalFlyers = [
-    {
-      title: 'Pluracore Business Solutions — Brand Campaign',
-      subtitle: 'Empowering Businesses. Connecting Talent. Delivering Excellence.',
-      src: '/assets/aistudio/Screenshot_20261208_095934_a5355b59.jpg',
-    },
-    {
-      title: 'Smart Solutions. Exceptional People. Stronger Businesses.',
-      subtitle: 'Official Corporate Promotional Flyer',
-      src: '/assets/aistudio/FB_IMG_1796713296091_64293412.jpg',
-    },
-  ];
+  const featuredCourses = courses.filter((c) => c.published).slice(0, 4);
 
-  const featuredExts = extensions.filter((e) => e.active && e.featured).slice(0, 6);
-  const featuredServices = services.filter((s) => s.published && s.featured).slice(0, 6);
-  const featuredProducts = products.filter((p) => p.published).slice(0, 4);
-  const featuredCourses = courses.filter((c) => c.published).slice(0, 6);
-  const sortedVideos = [...settings.promoVideos].sort((a, b) => a.displayOrder - b.displayOrder);
-
-  const handleQuickDomainSearch = (e: React.FormEvent) => {
+  const handleEnquiry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (domainInput.trim()) {
-      sessionStorage.setItem('pluracore_pending_domain_query', domainInput.trim());
+    if (!fullName.trim() || !email.trim() || !message.trim()) {
+      showToast('Please provide your name, email address, and enquiry message.', 'error');
+      return;
     }
-    navigate('domains');
+    setSubmitting(true);
+    setSubmittedNotice('');
+    try {
+      await addDoc(collection(db, 'supportTickets'), {
+        userId: user?.uid || '',
+        name: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        category: topic,
+        subject: `Consultation Enquiry: ${topic}`,
+        message: message.trim(),
+        channel: 'contact_form',
+        recipientEmail: settings.officialEmail,
+        status: 'open',
+        createdAt: new Date().toISOString(),
+      });
+      await fetch('/api/contact/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: fullName.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          category: topic,
+          subject: `Consultation Enquiry: ${topic}`,
+          message: message.trim(),
+          channel: 'contact_form',
+        }),
+      }).catch(() => null);
+
+      setSubmittedNotice(
+        `Thank you. Your consultation request has been received and logged for ${settings.officialEmail}.`
+      );
+      setMessage('');
+      showToast('Consultation request submitted.', 'success');
+    } catch {
+      showToast('Unable to submit enquiry right now. Please reach us by email or WhatsApp.', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const heroSection = (
-    <section key="hero" className="bg-white border-b border-zinc-200/80">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-          <div className="lg:col-span-6 flex flex-col justify-center">
-            <p className="text-xs font-semibold tracking-wide text-[#4C1D95] mb-4">
-              {settings.tagline}
+  return (
+    <div className="bg-[#FAFAFC] text-[#18122B]">
+      {/* 1. HERO SECTION */}
+      <section className="relative bg-[#18122B] text-white overflow-hidden">
+        <div
+          className="absolute inset-0 bg-cover bg-center opacity-25"
+          style={{ backgroundImage: `url(${settings.heroImageUrl || PLURACORE_ASSETS.hero})` }}
+          aria-hidden="true"
+        />
+        <div
+          className="absolute inset-0 bg-gradient-to-br from-[#18122B]/95 via-[#2E1065]/90 to-[#18122B]/95"
+          aria-hidden="true"
+        />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 sm:py-28">
+          <div className="max-w-3xl space-y-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#E5C97B]">
+              Pluracore Business Solutions
             </p>
-            <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-zinc-900 leading-[1.08] text-balance">
-              {settings.heroHeadline}
+            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.08]">
+              {BRAND_TAGLINE}
             </h1>
-            <p className="mt-5 text-base sm:text-lg text-zinc-600 leading-relaxed max-w-xl">
-              {settings.heroDescription}
+            <p className="text-base sm:text-lg text-zinc-200 leading-relaxed max-w-2xl">
+              {BRAND_SUPPORTING_STATEMENT}
             </p>
-
-            {/* Inline Domain Search Bar */}
-            <form
-              onSubmit={handleQuickDomainSearch}
-              className="mt-8 flex flex-col sm:flex-row gap-2.5 max-w-xl"
-            >
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={domainInput}
-                  onChange={(e) => setDomainInput(e.target.value)}
-                  placeholder="Find your domain name (e.g. yourcompany.com.ng)"
-                  className="w-full pl-10 pr-4 py-3 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#4C1D95] text-zinc-900"
-                />
-              </div>
-              <button
-                type="submit"
-                className="px-5 py-3 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Check Domain
-              </button>
-            </form>
-
-            {/* 4 Required Hero CTAs with clear single primary hierarchy */}
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button
-                onClick={() => navigate('domains')}
-                className="px-4 py-2.5 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-              >
-                Register a Domain
-              </button>
+            <div className="flex flex-wrap gap-3.5 pt-2">
               <button
                 onClick={() => navigate('services')}
-                className="px-4 py-2.5 bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-300 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 bg-[#C9A24B] text-[#18122B] text-sm font-bold rounded-lg hover:bg-[#E5C97B] transition-colors cursor-pointer"
               >
                 Explore Our Services
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => navigate('contact')}
+                className="inline-flex items-center gap-2 px-6 py-3 bg-white text-[#18122B] text-sm font-bold rounded-lg hover:bg-zinc-100 transition-colors cursor-pointer"
+              >
+                Get a Business Consultation
               </button>
               <button
                 onClick={() => navigate('academy')}
-                className="px-4 py-2.5 bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-300 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 border border-white/30 text-white text-sm font-semibold rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
               >
-                Join Our Academy
+                Discover Our Academy
               </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. BRIEF INTRO */}
+      <section className="bg-white border-b border-zinc-200/80 py-14 sm:py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95] mb-2">
+              Who We Are
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#18122B]">
+              One practical partner for skills, software, strategy, and growth.
+            </h2>
+          </div>
+          <div className="lg:col-span-7 space-y-4 text-sm sm:text-base text-zinc-600 leading-relaxed">
+            <p>
+              Pluracore Business Solutions serves individuals, entrepreneurs, startups, established
+              businesses, and organizations across Nigeria and international markets. Directed by{' '}
+              <span className="font-semibold text-[#18122B]">{AUTHORSHIP_LINE}</span>, we focus on
+              dependable execution, honest status reporting, and practical outcomes.
+            </p>
+            <div className="pt-1">
               <button
-                onClick={() => openAuthModal('customer')}
-                className="px-3 py-2.5 text-sm font-semibold text-[#4C1D95] hover:text-[#3B0764] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                onClick={() => navigate('about')}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4C1D95] hover:underline cursor-pointer"
               >
-                Create an Account
+                Read more about Pluracore
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
-
-          <div className="lg:col-span-6">
-            <div className="relative h-72 sm:h-96 lg:h-full min-h-[340px] rounded-xl overflow-hidden border border-zinc-200">
-              <SafeImage
-                src={settings.heroImageUrl}
-                alt="Pluracore Business Solutions headquarters"
-                className="w-full h-full object-cover"
-                fallbackLabel={settings.companyName}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#2E1065]/75 via-transparent to-transparent" />
-              <div className="absolute bottom-5 left-5 right-5 text-white">
-                <p className="text-xs font-medium text-white/85">
-                  Domains · Corporate Services · Digital Academy · Executive Portals
-                </p>
-                <p className="font-display text-lg font-semibold mt-1">
-                  One integrated digital headquarters built for sustainable growth.
-                </p>
-              </div>
-            </div>
-          </div>
         </div>
-      </div>
-    </section>
-  );
+      </section>
 
-  const domainsSection = (
-    <section key="domains" className="bg-white border-b border-zinc-200/80">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-          {featuredExts.map((ext) => (
-            <button
-              key={ext.id}
-              onClick={() => {
-                sessionStorage.setItem('pluracore_pending_ext', ext.extension);
-                navigate('domains');
-              }}
-              className="text-left p-3.5 rounded-lg border border-zinc-200 bg-[#FAFAFC] hover:border-[#4C1D95] transition-colors cursor-pointer"
-            >
-              <div className="font-display text-lg font-bold text-[#4C1D95]">
-                {ext.extension}
-              </div>
-              <div className="text-xs text-zinc-500 mt-0.5 tabular-nums">
-                {formatCurrency(ext.registrationPrice, ext.currency)} / yr
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-
-  const videosSection = (
-    <section key="videos" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-        <div>
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tracking-tight">
-            Featured Campaigns
-          </h2>
-          <p className="text-sm text-zinc-600 mt-1">
-            Explore our domain identity and digital business service spotlights.
-          </p>
-        </div>
-        <p className="text-xs text-zinc-500">
-          Campaign media editable from the Management Portal
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {sortedVideos.map((vid) => (
-          <div
-            key={vid.id}
-            className="bg-white rounded-xl border border-zinc-200 overflow-hidden flex flex-col"
-          >
-            <div className="relative aspect-video bg-zinc-900 group overflow-hidden">
-              <SafeImage
-                src={vid.thumbnailUrl}
-                alt={vid.title}
-                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                fallbackLabel={vid.title}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
-              <button
-                onClick={() => setActiveVideo(vid)}
-                aria-label={`Play ${vid.title}`}
-                className="absolute inset-0 flex items-center justify-center cursor-pointer"
-              >
-                <span className="w-16 h-16 rounded-full bg-white/95 text-[#4C1D95] flex items-center justify-center shadow-lg transition-transform group-hover:scale-105">
-                  <Play className="w-6 h-6 fill-current ml-0.5" />
-                </span>
-              </button>
-              <div className="absolute bottom-4 left-5 right-5 text-white">
-                <p className="text-xs font-medium text-white/80">{vid.subtitle}</p>
-                <h3 className="font-display text-lg font-bold mt-0.5">{vid.title}</h3>
-              </div>
-            </div>
-            <div className="p-6 flex-1 flex flex-col justify-between gap-4">
-              <p className="text-sm text-zinc-600 leading-relaxed">{vid.description}</p>
-              <div className="flex items-center justify-between pt-2 border-t border-zinc-100">
-                <button
-                  onClick={() => setActiveVideo(vid)}
-                  className="text-sm font-medium text-zinc-700 hover:text-zinc-900 inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Play className="w-4 h-4 text-[#4C1D95]" />
-                  {vid.videoUrl ? 'Watch Video' : 'Preview Campaign'}
-                </button>
-                <button
-                  onClick={() => navigate(vid.ctaRoute)}
-                  className="text-sm font-semibold text-[#4C1D95] hover:text-[#3B0764] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {vid.ctaLabel}
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Promotional Brand Flyers */}
-      <div className="mt-10 pt-10 border-t border-zinc-200/80">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
-          <div>
-            <h3 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-              Official Promotional Flyers
-            </h3>
-            <p className="text-sm text-zinc-600 mt-1">
-              Click any campaign flyer to view it in full resolution.
+      {/* 3. SEVEN CORE SERVICE DIVISIONS */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 space-y-10">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="max-w-2xl space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+              Our 7 Core Divisions
             </p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-          {promotionalFlyers.map((flyer) => (
-            <button
-              key={flyer.src}
-              type="button"
-              onClick={() => setActiveFlyer(flyer)}
-              className="group bg-white rounded-xl border border-zinc-200 hover:border-[#4C1D95]/60 overflow-hidden text-left flex flex-col transition-colors cursor-pointer"
-            >
-              <div className="w-full h-[460px] bg-zinc-50 flex items-center justify-center p-3 overflow-hidden">
-                <SafeImage
-                  src={flyer.src}
-                  alt={flyer.title}
-                  className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg transition-transform duration-300 group-hover:scale-[1.015]"
-                  fallbackLabel={flyer.title}
-                />
-              </div>
-              <div className="px-5 py-4 border-t border-zinc-100 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-display text-sm font-bold text-zinc-900 truncate">{flyer.title}</p>
-                  <p className="text-xs text-zinc-500 truncate mt-0.5">{flyer.subtitle}</p>
-                </div>
-                <span className="text-xs font-semibold text-[#4C1D95] whitespace-nowrap shrink-0">
-                  View Full Flyer
-                </span>
-              </div>
-            </button>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-
-  const servicesSection = (
-    <section key="services" className="bg-white border-y border-zinc-200/80 py-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-          <div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tracking-tight">
-              Business, Digital & Educational Services
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#18122B]">
+              Built around the capabilities individuals and businesses actually need.
             </h2>
-            <p className="text-sm text-zinc-600 mt-1 max-w-2xl">
-              {services.filter((s) => s.published).length} specialized capabilities spanning incorporation support, website engineering, digital marketing, outsourcing, and communication training.
-            </p>
           </div>
           <button
             onClick={() => navigate('services')}
-            className="text-sm font-semibold text-[#4C1D95] hover:text-[#3B0764] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4C1D95] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
           >
-            View all services
+            View All Services
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {featuredServices.map((srv, idx) => (
-            <div
-              key={srv.id}
-              className="rounded-xl border border-zinc-200 bg-[#FAFAFC] p-6 flex flex-col justify-between hover:border-[#4C1D95]/50 transition-colors"
+          {CORE_DIVISIONS.map((div) => (
+            <button
+              key={div.id}
+              onClick={() => navigate(div.route)}
+              className="group text-left bg-white border border-zinc-200 hover:border-[#4C1D95]/50 rounded-xl p-6 flex flex-col space-y-4 transition-colors cursor-pointer"
             >
-              <div>
-                <div className="flex items-center justify-between text-xs text-zinc-500 mb-3">
-                  <span>{`0${idx + 1}. ${srv.category}`}</span>
-                  <span className="tabular-nums">{srv.deliveryTime}</span>
-                </div>
-                <h3 className="font-display text-lg font-bold text-zinc-900">{srv.title}</h3>
-                <p className="text-sm text-zinc-600 mt-2 leading-relaxed">{srv.shortDescription}</p>
+              <div className="flex items-center justify-between text-xs font-semibold text-[#4C1D95]">
+                <span>Division {div.code}</span>
+                <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:text-[#4C1D95] group-hover:translate-x-0.5 transition-all" />
               </div>
-              <div className="mt-6 pt-4 border-t border-zinc-200 flex items-center justify-between">
-                <span className="font-mono text-sm font-semibold text-zinc-900 tabular-nums">
-                  {formatCurrency(srv.price, srv.currency)}
-                </span>
-                <button
-                  onClick={() =>
-                    addToCart({
-                      id: `service-${srv.id}`,
-                      kind: 'service',
-                      title: srv.title,
-                      subtitle: srv.category,
-                      price: srv.price,
-                      currency: srv.currency,
-                    })
-                  }
-                  className="text-sm font-semibold text-[#4C1D95] hover:text-[#3B0764] cursor-pointer"
-                >
-                  Order Service
-                </button>
-              </div>
-            </div>
+              <h3 className="text-lg font-bold text-[#18122B]">{div.title}</h3>
+              <p className="text-sm text-zinc-600 leading-relaxed flex-1">{div.summary}</p>
+            </button>
           ))}
         </div>
-      </div>
-    </section>
-  );
+      </section>
 
-  const productsSection = (
-    <section key="products" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-        <div>
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tracking-tight">
-            Digital Products & Business Kits
-          </h2>
-          <p className="text-sm text-zinc-600 mt-1">
-            Ready-to-use corporate templates, planners, and launch handbooks downloadable from your Customer Portal.
-          </p>
-        </div>
-        <button
-          onClick={() => navigate('services')}
-          className="text-sm font-semibold text-[#4C1D95] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-        >
-          Browse products
-          <ArrowRight className="w-4 h-4" />
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {featuredProducts.map((prod) => (
-          <div
-            key={prod.id}
-            className="bg-white rounded-xl border border-zinc-200 overflow-hidden flex flex-col"
-          >
-            <div className="aspect-[4/3] bg-zinc-100">
-              <SafeImage
-                src={prod.imageUrl}
-                alt={prod.title}
-                className="w-full h-full object-cover"
-                fallbackLabel={prod.title}
-              />
-            </div>
-            <div className="p-5 flex-1 flex flex-col justify-between">
-              <div>
-                <p className="text-xs text-zinc-500">
-                  {prod.category} · {prod.fileLabel}
-                </p>
-                <h3 className="font-display text-base font-bold text-zinc-900 mt-1.5">
-                  {prod.title}
-                </h3>
-                <p className="text-xs text-zinc-600 mt-1.5 leading-relaxed">
-                  {prod.description}
-                </p>
-              </div>
-              <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between">
-                <span className="font-mono text-sm font-semibold text-zinc-900 tabular-nums">
-                  {formatCurrency(prod.price, prod.currency)}
-                </span>
-                <button
-                  onClick={() =>
-                    addToCart({
-                      id: `product-${prod.id}`,
-                      kind: 'product',
-                      title: prod.title,
-                      subtitle: prod.fileLabel,
-                      price: prod.price,
-                      currency: prod.currency,
-                    })
-                  }
-                  className="text-xs font-semibold text-[#4C1D95] hover:underline cursor-pointer"
-                >
-                  Add to Cart
-                </button>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-
-  const academySection = (
-    <section key="academy" className="bg-[#2E1065] text-white py-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-5">
-            <p className="text-xs font-semibold tracking-wide text-[#E5C97B] mb-3">
-              Pluracore Digital Academy
-            </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">
-              Practical training backed by 50-page structured textbooks.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-200 mt-4 leading-relaxed">
-              Choose from {courses.filter((c) => c.published).length} career-focused tracks spanning programming, web development, digital marketing, AI, data analysis, business administration, and English communication.
-            </p>
-            <div className="mt-6 space-y-2.5 text-sm text-zinc-200">
-              <div className="flex items-center gap-2.5">
-                <BookOpen className="w-4 h-4 text-[#C9A24B] shrink-0" />
-                <span>Substantive 50-page branded PDF textbooks per course</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Layers className="w-4 h-4 text-[#C9A24B] shrink-0" />
-                <span>Live Jitsi / Google Meet / Zoom online classrooms</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <FileText className="w-4 h-4 text-[#C9A24B] shrink-0" />
-                <span>Student forum, assignments, and verifiable certificates</span>
-              </div>
-            </div>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <button
-                onClick={() => navigate('academy')}
-                className="px-5 py-2.5 bg-white text-[#2E1065] hover:bg-zinc-100 text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-              >
-                Explore All Courses
-              </button>
-              <button
-                onClick={() => openAuthModal('student')}
-                className="px-5 py-2.5 border border-white/30 text-white hover:bg-white/10 text-sm font-medium rounded-lg transition-colors cursor-pointer"
-              >
-                Student Portal Login
-              </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {featuredCourses.map((crs) => (
-              <button
-                key={crs.id}
-                onClick={() => navigate('academy')}
-                className="text-left p-5 rounded-xl bg-white/[0.07] border border-white/15 hover:bg-white/[0.12] transition-colors cursor-pointer"
-              >
-                <p className="text-xs text-[#E5C97B]">
-                  {crs.category} · {crs.duration}
-                </p>
-                <h3 className="font-display text-base font-bold text-white mt-1.5">
-                  {crs.title}
-                </h3>
-                <p className="text-xs text-zinc-300 mt-2 line-clamp-2">{crs.summary}</p>
-                <div className="mt-4 flex items-center justify-between text-xs">
-                  <span className="font-mono font-semibold text-white tabular-nums">
-                    {formatCurrency(crs.fee, crs.currency)}
-                  </span>
-                  <span className="text-zinc-300">{crs.textbookPages}-page PDF</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  const testimonialsSection = (
-    <section key="testimonials" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-      <div className="mb-10">
-        <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 tracking-tight">
-          Client & Graduate Outcomes
-        </h2>
-        <p className="text-sm text-zinc-600 mt-1">
-          Verified perspectives from businesses and students partnering with Pluracore.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {settings.testimonials.map((t) => (
-          <div
-            key={t.id}
-            className="bg-white rounded-xl border border-zinc-200 p-6 flex flex-col justify-between"
-          >
-            <div>
-              <p className="text-xs font-semibold text-[#4C1D95] mb-3">{t.outcome}</p>
-              <p className="text-sm text-zinc-700 leading-relaxed">“{t.quote}”</p>
-            </div>
-            <div className="mt-6 pt-4 border-t border-zinc-100">
-              <p className="font-display text-sm font-bold text-zinc-900">{t.name}</p>
-              <p className="text-xs text-zinc-500">
-                {t.role} · {t.organization}
+      {/* 4. FEATURED SOFTWARE & DIGITAL PRODUCTS */}
+      <section className="bg-white border-y border-zinc-200/80 py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+                Software & Digital Products
+              </p>
+              <h2 className="text-3xl font-bold tracking-tight text-[#18122B]">
+                Practical software with transparent availability.
+              </h2>
+              <p className="text-sm text-zinc-600">
+                Every item clearly shows whether it is already Developed, In Development, or
+                Available on Request.
               </p>
             </div>
+            <button
+              onClick={() => navigate('software')}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4C1D95] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Explore Software Catalog
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
-        ))}
-      </div>
-    </section>
-  );
 
-  const sectionMap: Record<string, React.ReactNode> = {
-    hero: heroSection,
-    domains: domainsSection,
-    videos: videosSection,
-    services: servicesSection,
-    products: productsSection,
-    academy: academySection,
-    testimonials: testimonialsSection,
-  };
-
-  const defaultOrder = ['hero', 'domains', 'videos', 'services', 'products', 'academy', 'testimonials'];
-  const hiddenSet = new Set(settings.hiddenSections || []);
-  const configuredOrder = (settings.heroSectionOrder && settings.heroSectionOrder.length > 0)
-    ? settings.heroSectionOrder
-    : defaultOrder;
-  const fullOrder = Array.from(new Set([...configuredOrder, ...defaultOrder]))
-    .filter((k) => Boolean(sectionMap[k]) && !hiddenSet.has(k));
-
-  return (
-    <div className="bg-[#FAFAFC]">
-      {fullOrder.map((key) => sectionMap[key])}
-
-      {/* Portal Ecosystem Overview */}
-      {!hiddenSet.has('portals') && (
-      <section className="bg-white border-t border-zinc-200 py-14">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {[
-              {
-                title: 'Customer Portal',
-                desc: 'Orders, domain history, invoices, bank transfer proof uploads, receipts, and support tickets.',
-                portal: 'customer' as const,
-              },
-              {
-                title: 'Student Portal',
-                desc: 'Approved courses, 50-page PDFs, live classroom links, student forum, messaging, and certificates.',
-                portal: 'student' as const,
-              },
-              {
-                title: 'Staff Portal',
-                desc: 'Assigned duties, project tasks, reports, internal messaging, and authorized student communication.',
-                portal: 'staff' as const,
-              },
-              {
-                title: 'Management Portal',
-                desc: 'Visual site editor, payment verification, domain pricing, academy approvals, and business tools.',
-                portal: 'management' as const,
-              },
-            ].map((p) => (
-              <div
-                key={p.portal}
-                className="p-5 rounded-xl border border-zinc-200 bg-[#FAFAFC] flex flex-col justify-between"
-              >
-                <div>
-                  <h3 className="font-display text-base font-bold text-zinc-900">{p.title}</h3>
-                  <p className="text-xs text-zinc-600 mt-1.5 leading-relaxed">{p.desc}</p>
-                </div>
-                <button
-                  onClick={() => openAuthModal(p.portal)}
-                  className="mt-4 text-xs font-semibold text-[#4C1D95] inline-flex items-center gap-1 cursor-pointer"
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {SOFTWARE_PRODUCTS.slice(0, 6).map((item) => {
+              const st = STATUS_STYLE[item.status];
+              return (
+                <article
+                  key={item.id}
+                  className="bg-[#FAFAFC] border border-zinc-200 rounded-xl p-6 flex flex-col space-y-3"
                 >
-                  Open {p.title}
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-zinc-500 font-medium">{item.category}</span>
+                    <span
+                      className={`px-2 py-0.5 text-[11px] font-semibold border rounded-md whitespace-nowrap ${st.className}`}
+                    >
+                      {st.label}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-[#18122B]">{item.title}</h3>
+                  <p className="text-xs text-zinc-600 leading-relaxed flex-1">{item.summary}</p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. WEBSITE DEVELOPMENT & PORTFOLIO */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6">
+            <div className="aspect-[16/10] rounded-xl overflow-hidden border border-zinc-200 bg-zinc-100">
+              <img
+                src={PLURACORE_ASSETS.webStudio}
+                alt="Responsive website design and development showcase"
+                className="w-full h-full object-cover"
+                loading="lazy"
+              />
+            </div>
+          </div>
+          <div className="lg:col-span-6 space-y-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+              Website Design & Development
+            </p>
+            <h2 className="text-3xl font-bold tracking-tight text-[#18122B]">
+              Clean, responsive, and accessible websites built for real business credibility.
+            </h2>
+            <p className="text-sm sm:text-base text-zinc-600 leading-relaxed">
+              We build corporate websites, e-commerce stores, portfolios, academy sites, landing
+              pages, and web application interfaces—and redesign or maintain existing websites with
+              SEO and security fundamentals.
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm text-zinc-700">
+              {[
+                'Business & corporate sites',
+                'E-commerce & booking flows',
+                'Mobile-first responsive builds',
+                'Performance & accessibility',
+                'Technical SEO foundations',
+                'Ongoing updates & maintenance',
+              ].map((pt) => (
+                <li key={pt} className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#4C1D95] shrink-0" />
+                  <span>{pt}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button
+                onClick={() => navigate('web-development')}
+                className="px-5 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg hover:bg-[#3B0764] transition-colors cursor-pointer"
+              >
+                Explore Web Development
+              </button>
+              <button
+                onClick={() => navigate('portfolio')}
+                className="px-5 py-2.5 border border-zinc-300 text-[#18122B] text-sm font-semibold rounded-lg hover:bg-zinc-100 transition-colors cursor-pointer"
+              >
+                View Portfolio
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. ACADEMY & TRAINING HIGHLIGHT */}
+      <section className="bg-[#18122B] text-white py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#E5C97B]">
+                Pluracore Academy
+              </p>
+              <h2 className="text-3xl font-bold tracking-tight">
+                Practical skills training & structured learning resources.
+              </h2>
+              <p className="text-sm text-zinc-300">
+                Authored and facilitated by {AUTHORSHIP_LINE}.
+              </p>
+            </div>
+            <button
+              onClick={() => navigate('academy')}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#E5C97B] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Discover Our Academy
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            {featuredCourses.map((course) => (
+              <div
+                key={course.id}
+                className="bg-white/5 border border-white/15 rounded-xl p-5 flex flex-col space-y-3"
+              >
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#E5C97B]">
+                  {course.category}
+                </span>
+                <h3 className="text-base font-bold text-white leading-snug">{course.title}</h3>
+                <p className="text-xs text-zinc-300 leading-relaxed flex-1">{course.summary}</p>
+                <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs text-zinc-300">
+                  <span>{course.duration}</span>
+                  <span>{course.level}</span>
+                </div>
               </div>
             ))}
           </div>
         </div>
       </section>
-      )}
 
-      {/* Visitors Direct Email & WhatsApp Desk */}
-      {!hiddenSet.has('contact') && (
-      <section className="py-16 bg-[#FAFAFC] border-t border-zinc-200/80">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-          <DirectContactDesk
-            heading="Direct Email & WhatsApp Desk"
-            subtitle={`Reach Pluracore directly at ${settings.officialEmail}, send a customized message to ${settings.whatsappNumber} right here without opening WhatsApp, or launch WhatsApp anytime.`}
-            defaultCategory="General Enquiry"
-            contextTag="Visitors Dashboard"
-          />
-        </div>
-      </section>
-      )}
-
-      {/* Promotional Video Modal */}
-      <Modal
-        open={Boolean(activeVideo)}
-        onClose={() => setActiveVideo(null)}
-        title={activeVideo?.title || ''}
-        subtitle={activeVideo?.subtitle}
-        maxWidth="max-w-3xl"
-      >
-        {activeVideo && (
-          <div className="space-y-4">
-            {activeVideo.videoUrl ? (
-              activeVideo.videoUrl.includes('youtube.com') || activeVideo.videoUrl.includes('youtu.be') ? (
-                (() => {
-                  const match = activeVideo.videoUrl.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
-                  const safeYtId = match ? match[1] : null;
-                  return safeYtId ? (
-                    <div className="aspect-video rounded-lg overflow-hidden bg-black">
-                      <iframe
-                        src={`https://www.youtube.com/embed/${safeYtId}`}
-                        title={activeVideo.title}
-                        className="w-full h-full"
-                        allowFullScreen
-                      />
-                    </div>
-                  ) : (
-                    <p className="text-sm text-red-600">Invalid YouTube video URL configured.</p>
-                  );
-                })()
-              ) : (
-                <video
-                  src={safeExternalUrl(activeVideo.videoUrl)}
-                  controls
-                  autoPlay
-                  poster={activeVideo.thumbnailUrl}
-                  className="w-full aspect-video rounded-lg bg-black object-cover"
-                />
-              )
-            ) : (
-              <div className="relative aspect-video rounded-lg overflow-hidden bg-zinc-900">
-                <SafeImage
-                  src={activeVideo.thumbnailUrl}
-                  alt={activeVideo.title}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex flex-col justify-end p-6 text-white">
-                  <p className="text-sm font-medium text-[#E5C97B] flex items-center gap-2">
-                    <Globe className="w-4 h-4" />
-                    Official Campaign Spotlight
-                  </p>
-                  <p className="text-sm text-zinc-200 mt-1.5 leading-relaxed">
-                    Management can upload or link an MP4 / YouTube promotional video directly inside Management Portal → Media & Visual Editor.
-                  </p>
+      {/* 7. CV, PORTFOLIO & INTERVIEW PREPARATION */}
+      <section className="bg-white border-b border-zinc-200/80 py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-5">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+              Career Services
+            </p>
+            <h2 className="text-3xl font-bold tracking-tight text-[#18122B]">
+              CV, Résumé, Portfolio & Interview Preparation
+            </h2>
+            <p className="text-sm sm:text-base text-zinc-600 leading-relaxed">
+              We craft clear, ATS-ready CVs, executive and academic formats, LinkedIn profiles,
+              cover letters, and online portfolios aligned with employer conventions across key
+              international markets—paired with focused mock interview coaching.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+              {CV_INTERNATIONAL_FORMATS.map((fmt) => (
+                <div
+                  key={fmt.id}
+                  className="px-3 py-2 bg-[#FAFAFC] border border-zinc-200 rounded-lg text-xs font-semibold text-[#18122B]"
+                >
+                  {fmt.region}
                 </div>
-              </div>
-            )}
-            <p className="text-sm text-zinc-600 leading-relaxed">{activeVideo.description}</p>
-            <div className="flex items-center justify-between pt-3 border-t border-zinc-200">
-              <div className="flex items-center gap-2 text-xs text-zinc-500">
-                <CheckCircle2 className="w-4 h-4 text-[#4C1D95]" />
-                <span>{settings.companyName}</span>
-              </div>
+              ))}
+            </div>
+            <p className="text-xs text-zinc-500 leading-relaxed">
+              Note: CV and résumé formats vary by country and employer. Professional career
+              services improve clarity and presentation, but do not guarantee employment.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-1">
               <button
-                onClick={() => {
-                  const target = activeVideo.ctaRoute;
-                  setActiveVideo(null);
-                  navigate(target);
-                }}
-                className="px-4 py-2 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg cursor-pointer"
+                onClick={() => navigate('cv-services')}
+                className="px-5 py-2.5 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg hover:bg-[#3B0764] transition-colors cursor-pointer"
               >
-                {activeVideo.ctaLabel}
+                CV & Portfolio Services
+              </button>
+              <button
+                onClick={() => navigate('interview-training')}
+                className="px-5 py-2.5 border border-zinc-300 text-[#18122B] text-sm font-semibold rounded-lg hover:bg-zinc-100 transition-colors cursor-pointer"
+              >
+                Interview Training
               </button>
             </div>
           </div>
-        )}
-      </Modal>
-
-      {/* Promotional Flyer Full-View Modal */}
-      <Modal
-        open={Boolean(activeFlyer)}
-        onClose={() => setActiveFlyer(null)}
-        title={activeFlyer?.title || ''}
-        subtitle={activeFlyer?.subtitle}
-        maxWidth="max-w-4xl"
-      >
-        {activeFlyer && (
-          <div className="space-y-4">
-            <div className="bg-zinc-50 rounded-lg border border-zinc-200 p-2 flex items-center justify-center">
+          <div className="lg:col-span-6">
+            <div className="aspect-[16/10] rounded-xl overflow-hidden border border-zinc-200 bg-zinc-100">
               <img
-                src={activeFlyer.src}
-                alt={activeFlyer.title}
-                className="max-h-[72vh] w-auto max-w-full object-contain rounded"
+                src={PLURACORE_ASSETS.careerHq}
+                alt="Executive career coaching and interview preparation"
+                className="w-full h-full object-cover"
+                loading="lazy"
               />
             </div>
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-100">
-              <span className="text-xs text-zinc-500">{settings.companyName}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* 8. BUSINESS CONSULTING & ANALYTICS HIGHLIGHT */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden flex flex-col">
+            <div className="aspect-[16/9] bg-zinc-100 overflow-hidden">
+              <img
+                src={PLURACORE_ASSETS.consultingHq}
+                alt="Business consulting and strategy team"
+                className="w-full h-full object-cover"
+                loading="lazy"
+              />
+            </div>
+            <div className="p-6 sm:p-8 flex-1 flex flex-col space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+                Division B
+              </p>
+              <h3 className="text-xl font-bold text-[#18122B]">Business Solutions & Consulting</h3>
+              <p className="text-sm text-zinc-600 leading-relaxed flex-1">
+                Growth strategy, business plans, startup support, SOP documentation, customer
+                service workflows, CRM systems, and digital transformation guidance.
+              </p>
               <button
-                type="button"
-                onClick={() => {
-                  setActiveFlyer(null);
-                  navigate('contact');
-                }}
-                className="px-4 py-2 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                onClick={() => navigate('business-solutions')}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4C1D95] hover:underline pt-1 cursor-pointer"
               >
-                Contact Us
+                Explore Consulting
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
-        )}
-      </Modal>
+
+          <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden flex flex-col">
+            <div className="aspect-[16/9] bg-zinc-100 overflow-hidden">
+              <img
+                src={PLURACORE_ASSETS.softwareHq}
+                alt="Business analytics and executive reporting studio"
+                className="w-full h-full object-cover"
+                loading="lazy"
+              />
+            </div>
+            <div className="p-6 sm:p-8 flex-1 flex flex-col space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+                Division G
+              </p>
+              <h3 className="text-xl font-bold text-[#18122B]">
+                Business Analytics & Data Intelligence
+              </h3>
+              <p className="text-sm text-zinc-600 leading-relaxed flex-1">
+                Performance dashboards, sales and revenue analysis, customer satisfaction reporting,
+                KPI monitoring, forecasting support, and spreadsheet automation.
+              </p>
+              <button
+                onClick={() => navigate('business-analytics')}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4C1D95] hover:underline pt-1 cursor-pointer"
+              >
+                Explore Business Analytics
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 9. SELECTED PROJECTS (HONESTLY FRAMED) */}
+      <section className="bg-white border-y border-zinc-200/80 py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+                Selected Projects
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#18122B]">
+                Verifiable systems we operate and build.
+              </h2>
+            </div>
+            <button
+              onClick={() => navigate('portfolio')}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#4C1D95] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              View Portfolio
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {SELECTED_PROJECTS.map((proj) => (
+              <div
+                key={proj.id}
+                className="bg-[#FAFAFC] border border-zinc-200 rounded-xl p-6 space-y-3"
+              >
+                <span className="inline-block text-[11px] font-semibold px-2 py-0.5 bg-white border border-zinc-200 rounded text-zinc-700">
+                  {proj.status}
+                </span>
+                <h3 className="text-base font-bold text-[#18122B]">{proj.title}</h3>
+                <p className="text-xs text-zinc-600 leading-relaxed">{proj.summary}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 10. CONSULTATION / ENQUIRY FORM */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+          <div className="lg:col-span-5 space-y-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+              Consultation & Enquiries
+            </p>
+            <h2 className="text-3xl font-bold tracking-tight text-[#18122B]">
+              Let us discuss how Pluracore can support your goals.
+            </h2>
+            <p className="text-sm text-zinc-600 leading-relaxed">
+              Send a message directly to our management desk for consulting, software development,
+              websites, analytics, CV services, interview coaching, or academy enrollment.
+            </p>
+            <div className="pt-2 space-y-2.5 text-sm text-zinc-700">
+              <a
+                href={`mailto:${settings.officialEmail}`}
+                className="flex items-center gap-2.5 hover:text-[#4C1D95]"
+              >
+                <Mail className="w-4 h-4 text-[#C9A24B]" />
+                <span>{settings.officialEmail}</span>
+              </a>
+              <a
+                href={`https://wa.me/${settings.whatsappNumber.replace(/[^\d]/g, '')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2.5 hover:text-[#4C1D95]"
+              >
+                <MessageSquare className="w-4 h-4 text-[#C9A24B]" />
+                <span>{settings.whatsappNumber}</span>
+              </a>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleEnquiry}
+            className="lg:col-span-7 bg-white border border-zinc-200 rounded-xl p-6 sm:p-8 space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Your full name"
+                  className="w-full px-3.5 py-2.5 border border-zinc-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#4C1D95]/30 focus:border-[#4C1D95]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full px-3.5 py-2.5 border border-zinc-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#4C1D95]/30 focus:border-[#4C1D95]"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                  Phone / WhatsApp (Optional)
+                </label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+234..."
+                  className="w-full px-3.5 py-2.5 border border-zinc-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#4C1D95]/30 focus:border-[#4C1D95]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                  Service Division
+                </label>
+                <select
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  className="w-full px-3.5 py-2.5 border border-zinc-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#4C1D95]/30 focus:border-[#4C1D95]"
+                >
+                  <option>Business Solutions & Consulting</option>
+                  <option>Software Development & Digital Products</option>
+                  <option>Website Design & Development</option>
+                  <option>Pluracore Academy</option>
+                  <option>CV, Résumé & Portfolio Services</option>
+                  <option>Interview Training & Career Preparation</option>
+                  <option>Business Analytics & Data Intelligence</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1.5">Message</label>
+              <textarea
+                rows={4}
+                required
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Tell us about your project, goals, or training interest..."
+                className="w-full px-3.5 py-2.5 border border-zinc-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#4C1D95]/30 focus:border-[#4C1D95]"
+              />
+            </div>
+            {submittedNotice && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">
+                {submittedNotice}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[#4C1D95] text-white text-sm font-semibold rounded-lg hover:bg-[#3B0764] transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              {submitting ? 'Submitting...' : 'Get a Business Consultation'}
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      </section>
+
+      {/* 11. FAQ ACCORDION */}
+      <section className="bg-white border-t border-zinc-200/80 py-16">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="space-y-2 text-center">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#4C1D95]">
+              Frequently Asked Questions
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#18122B]">
+              Clear answers before you begin.
+            </h2>
+          </div>
+
+          <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-xl bg-[#FAFAFC]">
+            {HOME_FAQS.map((faq) => {
+              const isOpen = openFaq === faq.id;
+              return (
+                <div key={faq.id}>
+                  <button
+                    onClick={() => setOpenFaq(isOpen ? '' : faq.id)}
+                    className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left text-sm font-bold text-[#18122B] hover:text-[#4C1D95] cursor-pointer"
+                  >
+                    <span>{faq.question}</span>
+                    {isOpen ? (
+                      <ChevronUp className="w-4 h-4 shrink-0 text-[#4C1D95]" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 shrink-0 text-zinc-400" />
+                    )}
+                  </button>
+                  {isOpen && (
+                    <div className="px-5 pb-4 text-sm text-zinc-600 leading-relaxed">
+                      {faq.answer}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

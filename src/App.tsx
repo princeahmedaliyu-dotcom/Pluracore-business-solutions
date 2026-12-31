@@ -9,9 +9,9 @@ import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { HomePage } from './pages/HomePage';
-import { DomainsPage } from './pages/DomainsPage';
 import { ServicesPage } from './pages/ServicesPage';
 import { AcademyPage } from './pages/AcademyPage';
+import { DivisionPage } from './pages/DivisionPage';
 import { StudentPortal } from './pages/StudentPortal';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
@@ -59,12 +59,21 @@ const AppShell: React.FC = () => {
 
   const renderPage = () => {
     switch (route) {
-      case 'domains':
-        return <DomainsPage />;
       case 'services':
         return <ServicesPage />;
       case 'academy':
         return <AcademyPage />;
+      case 'business-solutions':
+      case 'software':
+      case 'web-development':
+      case 'cv-services':
+      case 'interview-training':
+      case 'business-analytics':
+      case 'portfolio':
+      case 'insights':
+      case 'privacy':
+      case 'terms':
+        return <DivisionPage route={route} />;
       case 'about':
         return <AboutPage />;
       case 'contact':

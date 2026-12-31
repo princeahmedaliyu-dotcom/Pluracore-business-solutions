@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Globe,
   Plus,
   Trash2,
   Award,
@@ -13,7 +12,6 @@ import {
   Pin,
   Briefcase,
   Eye,
-  KeyRound,
   FileSpreadsheet,
   ShieldCheck,
   Mail,
@@ -63,8 +61,6 @@ import {
   ClassSchedule,
   Course,
   CourseStaffAssignment,
-  DomainExtension,
-  DomainRecord,
   Enrollment,
   ForumPost,
   ProductItem,
@@ -75,7 +71,6 @@ import {
 interface Props {
   users: UserProfile[];
   enrollments: Enrollment[];
-  domainRecords: DomainRecord[];
   classSchedules: ClassSchedule[];
   submissions: AssignmentSubmission[];
   forumPosts: ForumPost[];
@@ -109,37 +104,13 @@ const DEFAULT_QA_CHECKLIST = [
 export const CatalogAndAcademyTab: React.FC<Props> = ({
   users,
   enrollments,
-  domainRecords,
   classSchedules,
   submissions,
   forumPosts,
   onRefresh,
 }) => {
-  const { extensions, services, products, courses, settings, refreshPublicData, logAudit, notify, profile, firebaseUser, sendPasswordReset } = usePlatform();
-  const [sub, setSub] = useState<'domains' | 'services' | 'products' | 'academy' | 'approvals' | 'classroom'>('domains');
-  const [registrarInfo, setRegistrarInfo] = useState<{
-    configured: boolean;
-    provider: string;
-    lookupMode: string;
-    requiredEnvVars: string[];
-  } | null>(null);
-
-  const [newExt, setNewExt] = useState({ extension: '.xyz', category: 'Global' as DomainExtension['category'], registrationPrice: 12000, renewalPrice: 18000, transferPrice: 16000, profitMargin: 20 });
-  const [editExt, setEditExt] = useState<DomainExtension | null>(null);
-
-  // Domain Access Grant state
-  const [grantDomain, setGrantDomain] = useState({
-    userId: '',
-    ownerEmail: '',
-    domainName: '',
-    extension: '.com',
-    status: 'active' as DomainRecord['status'],
-    expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-    nameservers: 'ns1.pluracore.com, ns2.pluracore.com',
-    cpanelUrl: '',
-    accessNotes: '',
-  });
-  const [editDomainAccess, setEditDomainAccess] = useState<DomainRecord | null>(null);
+  const { services, products, courses, settings, refreshPublicData, logAudit, notify, profile, firebaseUser, sendPasswordReset } = usePlatform();
+  const [sub, setSub] = useState<'services' | 'products' | 'academy' | 'approvals' | 'classroom'>('services');
 
   const [newSrv, setNewSrv] = useState({ title: '', category: 'Business Services' as ServiceItem['category'], price: 50000, deliveryTime: '5 business days', shortDescription: '' });
   const [editSrv, setEditSrv] = useState<ServiceItem | null>(null);
@@ -220,10 +191,6 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    fetch('/api/integrations/status')
-      .then((r) => r.json())
-      .then((d) => setRegistrarInfo(d.registrar))
-      .catch(() => null);
     loadStaffAssignments();
   }, []);
 
@@ -256,154 +223,6 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
     } finally {
       setAssignBusyKey(null);
     }
-  };
-
-  const addExtension = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const extClean = newExt.extension.startsWith('.') ? newExt.extension.toLowerCase() : `.${newExt.extension.toLowerCase()}`;
-    const id = `ext-${extClean.replace(/[^a-z0-9]+/g, '-')}`;
-    await setDoc(doc(db, 'domainExtensions', id), {
-      id,
-      ...newExt,
-      extension: extClean,
-      currency: 'NGN',
-      active: true,
-      featured: false,
-    });
-    await refreshPublicData();
-    await logAudit('EXTENSION_ADDED', extClean, `Price: ${newExt.registrationPrice}`);
-    notify(`Added ${extClean} to domain marketplace.`, 'success');
-  };
-
-  const saveEditExtension = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editExt) return;
-    await setDoc(doc(db, 'domainExtensions', editExt.id), editExt);
-    await refreshPublicData();
-    await logAudit('EXTENSION_UPDATED', editExt.extension, `Register: ${editExt.registrationPrice}, Renew: ${editExt.renewalPrice}`);
-    setEditExt(null);
-    notify('Domain extension updated.', 'success');
-  };
-
-  const deleteExtension = async (ext: DomainExtension) => {
-    await deleteDoc(doc(db, 'domainExtensions', ext.id));
-    await refreshPublicData();
-    notify(`Removed ${ext.extension}.`, 'info');
-  };
-
-  const updateDomainRecordStatus = async (rec: DomainRecord, status: DomainRecord['status']) => {
-    await updateDoc(doc(db, 'domainRecords', rec.id), { status });
-    if (status === 'active' && rec.userId && rec.userId !== 'pending-email-claim') {
-      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
-        userId: rec.userId,
-        title: `Custom Domain Active: ${rec.domainName}`,
-        body: `Your purchased domain ${rec.domainName} is now active and ready. Open Customer Portal → My Domains to view nameservers and DNS/control panel details.`,
-        type: 'domain',
-        read: false,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    await logAudit('DOMAIN_RECORD_UPDATED', rec.domainName, `Status -> ${status}`);
-    await onRefresh();
-    notify(`${rec.domainName} marked ${formatStatusLabel(status)}.`, 'success');
-  };
-
-  const deleteDomainRecord = async (rec: DomainRecord) => {
-    await deleteDoc(doc(db, 'domainRecords', rec.id));
-    await logAudit('DOMAIN_RECORD_DELETED', rec.domainName, rec.ownerEmail || rec.userId);
-    await onRefresh();
-    notify(`Removed domain record ${rec.domainName}.`, 'info');
-  };
-
-  const handleGrantDomainAccess = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetUser = users.find((u) => u.uid === grantDomain.userId);
-    const email = (grantDomain.ownerEmail || targetUser?.email || '').trim().toLowerCase();
-    const cleanDomain = grantDomain.domainName.trim().toLowerCase();
-    if (!cleanDomain || (!targetUser && !email)) {
-      notify('Enter a domain name and select a user or provide an email address.', 'error');
-      return;
-    }
-    const id = makeSafeId('dom');
-    const now = new Date().toISOString();
-    const ext = grantDomain.extension.startsWith('.')
-      ? grantDomain.extension.toLowerCase()
-      : `.${grantDomain.extension.toLowerCase()}`;
-    const fullDomain = cleanDomain.includes('.') ? cleanDomain : `${cleanDomain}${ext}`;
-    await setDoc(doc(db, 'domainRecords', id), {
-      userId: targetUser?.uid || 'pending-email-claim',
-      ownerEmail: email,
-      domainName: fullDomain,
-      extension: ext,
-      action: 'register',
-      price: 0,
-      status: grantDomain.status,
-      nameservers: grantDomain.nameservers.trim(),
-      cpanelUrl: grantDomain.cpanelUrl.trim(),
-      accessNotes: grantDomain.accessNotes.trim(),
-      grantedBy: profile?.fullName || 'Management',
-      grantedAt: now,
-      revoked: false,
-      registeredAt: now,
-      expiresAt: new Date(grantDomain.expiresAt || Date.now() + 365 * 86400000).toISOString(),
-    });
-    if (targetUser) {
-      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
-        userId: targetUser.uid,
-        title: `Domain Access Granted: ${fullDomain}`,
-        body: `Management has granted you access to manage ${fullDomain}. Open Customer Portal → My Domains to view access details.`,
-        type: 'domain',
-        read: false,
-        createdAt: now,
-      });
-    }
-    await logAudit('DOMAIN_ACCESS_GRANTED', fullDomain, `Assigned to ${email || targetUser?.uid}`);
-    setGrantDomain({
-      userId: '',
-      ownerEmail: '',
-      domainName: '',
-      extension: '.com',
-      status: 'active',
-      expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-      nameservers: 'ns1.pluracore.com, ns2.pluracore.com',
-      cpanelUrl: '',
-      accessNotes: '',
-    });
-    await onRefresh();
-    notify(`Domain access granted for ${fullDomain}.`, 'success');
-  };
-
-  const toggleDomainRevoked = async (rec: DomainRecord) => {
-    const next = !rec.revoked;
-    await updateDoc(doc(db, 'domainRecords', rec.id), { revoked: next });
-    await logAudit(next ? 'DOMAIN_ACCESS_REVOKED' : 'DOMAIN_ACCESS_RESTORED', rec.domainName, rec.ownerEmail || rec.userId);
-    await onRefresh();
-    notify(next ? `Access revoked for ${rec.domainName}.` : `Access restored for ${rec.domainName}.`, 'info');
-  };
-
-  const saveEditDomainAccess = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editDomainAccess) return;
-    await updateDoc(doc(db, 'domainRecords', editDomainAccess.id), {
-      ownerEmail: (editDomainAccess.ownerEmail || '').trim().toLowerCase(),
-      nameservers: (editDomainAccess.nameservers || '').trim(),
-      cpanelUrl: (editDomainAccess.cpanelUrl || '').trim(),
-      accessNotes: (editDomainAccess.accessNotes || '').trim(),
-      status: editDomainAccess.status,
-    });
-    if (editDomainAccess.userId && editDomainAccess.userId !== 'pending-email-claim') {
-      await setDoc(doc(db, 'notifications', makeSafeId('ntf')), {
-        userId: editDomainAccess.userId,
-        title: `Domain Delivery Updated: ${editDomainAccess.domainName}`,
-        body: `Your custom domain ${editDomainAccess.domainName} (${formatStatusLabel(editDomainAccess.status)}) configuration has been updated. Open Customer Portal → My Domains to view DNS/nameservers and access notes.`,
-        type: 'domain',
-        read: false,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    await onRefresh();
-    setEditDomainAccess(null);
-    notify('Custom domain delivered & saved. Customer has been notified.', 'success');
   };
 
   const saveServiceToolkit = async (e: React.FormEvent) => {
@@ -1086,7 +905,6 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
     <div className="space-y-6">
       <div className="flex flex-wrap gap-1 p-1 bg-zinc-200/70 rounded-lg">
         {[
-          { id: 'domains' as const, label: `Domains (${extensions.length})` },
           { id: 'services' as const, label: `Services (${services.length})` },
           { id: 'products' as const, label: `Products (${products.length})` },
           { id: 'academy' as const, label: `Courses (${courses.length})` },
@@ -1104,245 +922,6 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
           </button>
         ))}
       </div>
-
-      {sub === 'domains' && (
-        <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-zinc-200 p-5 flex items-start gap-3">
-            <Globe className="w-5 h-5 text-[#4C1D95] shrink-0 mt-0.5" />
-            <div className="text-xs text-zinc-700 leading-relaxed">
-              <p className="font-bold text-zinc-900">
-                Registrar Connection Status: {registrarInfo?.configured ? `Connected (${registrarInfo.provider})` : 'Live DNS/RDAP Lookup Active — Reseller API Credentials Needed for Automated Registration'}
-              </p>
-              <p className="mt-1">
-                Required server environment variables to activate live ResellerClub / OpenSRS automated registration:{' '}
-                <code className="font-mono bg-zinc-100 px-1.5 py-0.5 rounded">
-                  REGISTRAR_PROVIDER, REGISTRAR_RESELLER_ID, REGISTRAR_API_KEY, REGISTRAR_TEST_MODE
-                </code>
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={addExtension} className="bg-white rounded-xl border border-zinc-200 p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Extension</label>
-              <input required value={newExt.extension} onChange={(e) => setNewExt({ ...newExt, extension: e.target.value })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Category</label>
-              <select value={newExt.category} onChange={(e) => setNewExt({ ...newExt, category: e.target.value as DomainExtension['category'] })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg bg-white">
-                <option>Global</option><option>Technology</option><option>Nigerian</option><option>Business</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Register (₦)</label>
-              <input type="number" value={newExt.registrationPrice} onChange={(e) => setNewExt({ ...newExt, registrationPrice: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg font-mono" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Renewal (₦)</label>
-              <input type="number" value={newExt.renewalPrice} onChange={(e) => setNewExt({ ...newExt, renewalPrice: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg font-mono" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Margin %</label>
-              <input type="number" value={newExt.profitMargin} onChange={(e) => setNewExt({ ...newExt, profitMargin: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg font-mono" />
-            </div>
-            <button type="submit" className="py-2.5 bg-[#4C1D95] text-white text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center justify-center gap-1">
-              <Plus className="w-3.5 h-3.5" /> Save TLD
-            </button>
-          </form>
-
-          <div className="bg-white rounded-xl border border-zinc-200 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-zinc-50 border-b border-zinc-200 text-xs text-zinc-600">
-                <tr>
-                  <th className="text-left px-5 py-3">TLD</th>
-                  <th className="text-left px-5 py-3">Category</th>
-                  <th className="text-right px-5 py-3">Register</th>
-                  <th className="text-right px-5 py-3">Renewal</th>
-                  <th className="text-right px-5 py-3">Margin</th>
-                  <th className="text-left px-5 py-3">Status</th>
-                  <th className="text-right px-5 py-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-100">
-                {extensions.map((ext) => (
-                  <tr key={ext.id}>
-                    <td className="px-5 py-2.5 font-bold text-[#4C1D95]">{ext.extension}</td>
-                    <td className="px-5 py-2.5 text-zinc-600 text-xs">{ext.category}</td>
-                    <td className="px-5 py-2.5 text-right font-mono tabular-nums">{formatCurrency(ext.registrationPrice)}</td>
-                    <td className="px-5 py-2.5 text-right font-mono tabular-nums">{formatCurrency(ext.renewalPrice)}</td>
-                    <td className="px-5 py-2.5 text-right font-mono tabular-nums text-zinc-600">{ext.profitMargin}%</td>
-                    <td className="px-5 py-2.5 text-xs text-zinc-600">{ext.active ? 'Active' : 'Hidden'}{ext.featured ? ' · Featured' : ''}</td>
-                    <td className="px-5 py-2.5 text-right space-x-2">
-                      <button onClick={() => setEditExt(ext)} className="text-[#4C1D95] cursor-pointer"><Pencil className="w-4 h-4 inline" /></button>
-                      <button onClick={() => deleteExtension(ext)} className="text-red-600 cursor-pointer"><Trash2 className="w-4 h-4 inline" /></button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Grant / Assign Domain Access to Chosen Person */}
-          <form onSubmit={handleGrantDomainAccess} className="bg-white rounded-xl border border-[#DDD6FE] p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <KeyRound className="w-5 h-5 text-[#4C1D95] shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-display text-base font-bold text-zinc-900">Grant Domain Access to Any Person</h3>
-                <p className="text-xs text-zinc-500">
-                  Assign a domain directly to a registered account or verified email address. Only that owner and Management can view these access notes.
-                </p>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <select
-                value={grantDomain.userId}
-                onChange={(e) => {
-                  const picked = users.find((u) => u.uid === e.target.value);
-                  setGrantDomain({
-                    ...grantDomain,
-                    userId: e.target.value,
-                    ownerEmail: picked?.email || grantDomain.ownerEmail,
-                  });
-                }}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg bg-white"
-              >
-                <option value="">Select Registered User (optional)</option>
-                {users.map((u) => (
-                  <option key={u.uid} value={u.uid}>{u.fullName} ({u.email})</option>
-                ))}
-              </select>
-              <input
-                required={!grantDomain.userId}
-                type="email"
-                placeholder="Recipient Email *"
-                value={grantDomain.ownerEmail}
-                onChange={(e) => setGrantDomain({ ...grantDomain, ownerEmail: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg"
-              />
-              <input
-                required
-                placeholder="Domain (e.g. mybrand.com)"
-                value={grantDomain.domainName}
-                onChange={(e) => setGrantDomain({ ...grantDomain, domainName: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg font-mono"
-              />
-              <input
-                type="date"
-                value={grantDomain.expiresAt}
-                onChange={(e) => setGrantDomain({ ...grantDomain, expiresAt: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                placeholder="Nameservers (comma separated)"
-                value={grantDomain.nameservers}
-                onChange={(e) => setGrantDomain({ ...grantDomain, nameservers: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg font-mono"
-              />
-              <input
-                placeholder="Control Panel / DNS URL (optional)"
-                value={grantDomain.cpanelUrl}
-                onChange={(e) => setGrantDomain({ ...grantDomain, cpanelUrl: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg font-mono"
-              />
-              <input
-                placeholder="Access notes (avoid plaintext passwords)"
-                value={grantDomain.accessNotes}
-                onChange={(e) => setGrantDomain({ ...grantDomain, accessNotes: e.target.value })}
-                className="px-3 py-2 text-xs border border-zinc-300 rounded-lg"
-              />
-            </div>
-            <button type="submit" className="px-4 py-2 bg-[#4C1D95] hover:bg-[#3B0764] text-white text-xs font-semibold rounded-lg cursor-pointer inline-flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5" /> Grant Domain Access
-            </button>
-          </form>
-
-          <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
-            <div className="px-6 py-4 border-b border-zinc-200 font-display text-base font-bold text-zinc-900">
-              Customer & Assigned Domain Records ({domainRecords.length})
-            </div>
-            {domainRecords.length === 0 ? (
-              <p className="p-6 text-sm text-zinc-500">No domain records yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-zinc-50 border-b border-zinc-200 text-xs text-zinc-600">
-                    <tr>
-                      <th className="text-left px-5 py-3">Domain</th>
-                      <th className="text-left px-5 py-3">Assigned Owner</th>
-                      <th className="text-left px-5 py-3">Expires</th>
-                      <th className="text-left px-5 py-3">Status</th>
-                      <th className="text-right px-5 py-3">Access Control</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-100">
-                    {domainRecords.map((rec) => (
-                      <tr key={rec.id} className={rec.revoked ? 'bg-red-50/40' : ''}>
-                        <td className="px-5 py-3">
-                          <p className="font-semibold text-zinc-900">{rec.domainName}</p>
-                          {rec.nameservers && <p className="text-[11px] font-mono text-zinc-400">{rec.nameservers}</p>}
-                        </td>
-                        <td className="px-5 py-3 text-xs text-zinc-600">
-                          {rec.ownerEmail || users.find((u) => u.uid === rec.userId)?.email || rec.userId}
-                        </td>
-                        <td className="px-5 py-3 text-xs text-zinc-500 tabular-nums">{formatDate(rec.expiresAt)}</td>
-                        <td className="px-5 py-3">
-                          <select
-                            value={rec.status}
-                            onChange={(e) => updateDomainRecordStatus(rec, e.target.value as DomainRecord['status'])}
-                            className="px-2.5 py-1 text-xs border border-zinc-300 rounded-md bg-white"
-                          >
-                            <option value="pending_payment">Pending Payment</option>
-                            <option value="pending_registrar">Pending Registrar</option>
-                            <option value="active">Active</option>
-                            <option value="transfer_pending">Transfer Pending</option>
-                            <option value="renewal_due">Renewal Due</option>
-                          </select>
-                        </td>
-                        <td className="px-5 py-3 text-right space-x-1.5 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditDomainAccess({
-                                ...rec,
-                                status: rec.status === 'pending_registrar' || rec.status === 'pending_payment' ? 'active' : rec.status,
-                                nameservers: rec.nameservers || 'ns1.pluracore.com, ns2.pluracore.com',
-                              })
-                            }
-                            className="px-2.5 py-1 text-xs font-semibold text-[#4C1D95] border border-[#DDD6FE] rounded-md cursor-pointer"
-                          >
-                            {rec.status === 'pending_registrar' || rec.status === 'pending_payment' ? 'Deliver' : 'Manage'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleDomainRevoked(rec)}
-                            className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
-                              rec.revoked
-                                ? 'bg-emerald-700 text-white'
-                                : 'bg-amber-50 text-amber-800 border border-amber-200'
-                            }`}
-                          >
-                            {rec.revoked ? 'Restore' : 'Revoke'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteDomainRecord(rec)}
-                            className="px-2 py-1 text-xs font-semibold text-red-700 border border-red-200 hover:bg-red-50 rounded-md cursor-pointer"
-                            title="Delete domain record"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 inline" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {sub === 'services' && (
         <div className="space-y-6">
@@ -2060,37 +1639,6 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Edit Extension Modal */}
-      <Modal open={Boolean(editExt)} onClose={() => setEditExt(null)} title={`Edit ${editExt?.extension || ''}`}>
-        {editExt && (
-          <form onSubmit={saveEditExtension} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 mb-1">Register (₦)</label>
-                <input type="number" value={editExt.registrationPrice} onChange={(e) => setEditExt({ ...editExt, registrationPrice: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg font-mono" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 mb-1">Renewal (₦)</label>
-                <input type="number" value={editExt.renewalPrice} onChange={(e) => setEditExt({ ...editExt, renewalPrice: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg font-mono" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 mb-1">Transfer (₦)</label>
-                <input type="number" value={editExt.transferPrice} onChange={(e) => setEditExt({ ...editExt, transferPrice: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg font-mono" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-600 mb-1">Profit Margin %</label>
-                <input type="number" value={editExt.profitMargin} onChange={(e) => setEditExt({ ...editExt, profitMargin: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg font-mono" />
-              </div>
-            </div>
-            <div className="flex items-center gap-5 text-xs">
-              <label className="flex items-center gap-2"><input type="checkbox" checked={editExt.active} onChange={(e) => setEditExt({ ...editExt, active: e.target.checked })} /> Active</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={editExt.featured} onChange={(e) => setEditExt({ ...editExt, featured: e.target.checked })} /> Featured on Home</label>
-            </div>
-            <button type="submit" className="w-full py-2.5 bg-[#4C1D95] text-white text-xs font-semibold rounded-lg cursor-pointer">Save Changes</button>
-          </form>
-        )}
-      </Modal>
-
       {/* Edit Service Modal */}
       <Modal open={Boolean(editSrv)} onClose={() => setEditSrv(null)} title="Edit Service" maxWidth="max-w-xl">
         {editSrv && (
@@ -2163,33 +1711,6 @@ export const CatalogAndAcademyTab: React.FC<Props> = ({
               </button>
             </div>
             <button type="submit" className="w-full py-2.5 bg-[#4C1D95] text-white text-xs font-semibold rounded-lg cursor-pointer">Save Course</button>
-          </form>
-        )}
-      </Modal>
-
-      {/* Edit Domain Access Modal */}
-      <Modal open={Boolean(editDomainAccess)} onClose={() => setEditDomainAccess(null)} title={`Manage Domain Access — ${editDomainAccess?.domainName || ''}`}>
-        {editDomainAccess && (
-          <form onSubmit={saveEditDomainAccess} className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Owner Email</label>
-              <input value={editDomainAccess.ownerEmail || ''} onChange={(e) => setEditDomainAccess({ ...editDomainAccess, ownerEmail: e.target.value })} className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Nameservers</label>
-              <input value={editDomainAccess.nameservers || ''} onChange={(e) => setEditDomainAccess({ ...editDomainAccess, nameservers: e.target.value })} className="w-full px-3 py-2 text-xs font-mono border border-zinc-300 rounded-lg" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Control Panel / DNS URL</label>
-              <input value={editDomainAccess.cpanelUrl || ''} onChange={(e) => setEditDomainAccess({ ...editDomainAccess, cpanelUrl: e.target.value })} className="w-full px-3 py-2 text-xs font-mono border border-zinc-300 rounded-lg" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1">Private Access Notes (do not store plaintext passwords)</label>
-              <textarea rows={3} value={editDomainAccess.accessNotes || ''} onChange={(e) => setEditDomainAccess({ ...editDomainAccess, accessNotes: e.target.value })} className="w-full px-3 py-2 text-xs border border-zinc-300 rounded-lg" />
-            </div>
-            <button type="submit" className="w-full py-2.5 bg-[#4C1D95] text-white text-xs font-semibold rounded-lg cursor-pointer">
-              Save Access Details
-            </button>
           </form>
         )}
       </Modal>

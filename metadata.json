@@ -1,6 +1,8 @@
 {
   "name": "Pluracore Business Solutions",
-  "description": "Complete digital headquarters for Pluracore Business Solutions featuring domain registration, business & digital services, Pluracore Digital Academy LMS, customer/student/staff portals, verified bank payment workflows, and a full management CMS.",
+  "description": "Empowering People. Building Businesses. Delivering Digital Innovation. Comprehensive platform for Pluracore Academy, Business Solutions & Consulting, Software Development, Website Design & Development, CV/Resume & Portfolio Services, Interview Training, and Business Analytics.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

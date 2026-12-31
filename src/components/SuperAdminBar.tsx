@@ -5,7 +5,6 @@ import { AppRoute } from '../types/pluracore';
 
 const PORTAL_LINKS: Array<{ label: string; route: AppRoute }> = [
   { label: 'Home', route: 'home' },
-  { label: 'Domains', route: 'domains' },
   { label: 'Services', route: 'services' },
   { label: 'Academy Portal', route: 'academy' },
   { label: 'Student Portal', route: 'student-portal' },

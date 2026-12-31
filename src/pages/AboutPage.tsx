@@ -50,17 +50,17 @@ export const AboutPage: React.FC = () => {
             <p className="text-xs font-bold uppercase tracking-wider text-[#4C1D95]">Executive Leadership &amp; Authorship</p>
             <h2 className="font-display text-2xl font-bold text-zinc-900">Aliyu Gentle Ahmed</h2>
             <p className="text-sm font-semibold text-[#9A7422]">
-              Main Owner &amp; Founder, Pluracore Business Solutions · Director, Pluracore Digital Academy
+              Founder &amp; Owner, Pluracore Business Solutions · Director, Pluracore Academy
             </p>
             <p className="text-sm text-zinc-600 leading-relaxed pt-1">
-              Aliyu Gentle Ahmed oversees all corporate operations, technology delivery, academic curriculum, and official certification authentication across Pluracore, and is the author of every textbook and course publication in the Pluracore Digital Academy Library.
+              Aliyu Gentle Ahmed leads corporate operations, strategy, digital delivery, and academy leadership alongside a dedicated team of professionals. All courses and learning resources are developed by Mr. Aliyu Gentle Ahmed and his team of Professionals.
             </p>
           </div>
           <div className="rounded-xl bg-[#F5F3FF] border border-[#DDD6FE] p-4 text-xs space-y-2 text-[#2E1065]">
-            <p className="font-bold text-sm">Official Roles</p>
-            <p>• Company Owner &amp; Founder</p>
-            <p>• Director of Pluracore Digital Academy</p>
-            <p>• Author of All Academy Textbooks &amp; Guides</p>
+            <p className="font-bold text-sm">Leadership Scope</p>
+            <p>• Founder &amp; Managing Director</p>
+            <p>• Director of Pluracore Academy</p>
+            <p>• Co-Author with Team of Professionals</p>
           </div>
         </div>
 

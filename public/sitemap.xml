@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>/#/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>/#/about</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>/#/services</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>/#/academy</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>/#/business-solutions</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+  <url><loc>/#/software</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+  <url><loc>/#/web-development</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+  <url><loc>/#/cv-services</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+  <url><loc>/#/interview-training</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+  <url><loc>/#/business-analytics</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+  <url><loc>/#/portfolio</loc><changefreq>monthly</changefreq><priority>0.75</priority></url>
+  <url><loc>/#/insights</loc><changefreq>weekly</changefreq><priority>0.75</priority></url>
+  <url><loc>/#/contact</loc><changefreq>monthly</changefreq><priority>0.85</priority></url>
+  <url><loc>/#/privacy</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>/#/terms</loc><changefreq>yearly</changefreq><priority>0.3</priority></url>
+</urlset>

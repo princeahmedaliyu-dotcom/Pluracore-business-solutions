@@ -4,7 +4,6 @@ import {
   Check,
   FileText,
   Download,
-  Globe,
   ShoppingBag,
   MessageSquare,
   Bell,
@@ -14,8 +13,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Megaphone,
-  RefreshCw,
   Mail,
+  CreditCard,
 } from 'lucide-react';
 import {
   collection,
@@ -27,7 +26,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, makeSafeId, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, makeSafeId, handleFirestoreError, OperationType } from '../lib/firebase';
 import { usePlatform } from '../context/PlatformContext';
 import { formatCurrency, formatDate, safeExternalUrl } from '../lib/format';
 import { downloadDigitalProductPdf, downloadInvoicePdf, downloadReceiptPdf } from '../lib/pdfGenerator';
@@ -35,13 +34,12 @@ import { Modal, formatStatusLabel, statusTextStyle } from '../components/BrandUI
 import { DirectContactDesk } from '../components/DirectContactDesk';
 import {
   Announcement,
-  DomainRecord,
   NotificationItem,
   Order,
   SupportTicket,
 } from '../types/pluracore';
 
-type Tab = 'orders' | 'domains' | 'downloads' | 'tickets' | 'desk' | 'notifications' | 'announcements' | 'profile';
+type Tab = 'orders' | 'downloads' | 'tickets' | 'desk' | 'notifications' | 'announcements' | 'profile';
 
 export const CustomerPortal: React.FC = () => {
   const {
@@ -50,10 +48,7 @@ export const CustomerPortal: React.FC = () => {
     authReady,
     openAuthModal,
     paymentAccounts,
-    extensions,
     products,
-    addToCart,
-    setCartOpen,
     settings,
     notify,
     logout,
@@ -63,7 +58,6 @@ export const CustomerPortal: React.FC = () => {
 
   const [tab, setTab] = useState<Tab>('orders');
   const [orders, setOrders] = useState<Order[]>([]);
-  const [domains, setDomains] = useState<DomainRecord[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [notifs, setNotifs] = useState<NotificationItem[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -81,40 +75,24 @@ export const CustomerPortal: React.FC = () => {
   const [newTicket, setNewTicket] = useState({ subject: '', category: 'Order Support', message: '' });
   const [profileForm, setProfileForm] = useState({ fullName: '', phone: '', country: '' });
 
+  // Paystack online payment & verification state
+  const [paystackBusyId, setPaystackBusyId] = useState<string | null>(null);
+  const [paystackVerifyBanner, setPaystackVerifyBanner] = useState<{ tone: 'info' | 'success' | 'error'; message: string } | null>(null);
+
   const loadData = useCallback(async () => {
     if (!firebaseUser) return;
     setLoading(true);
     try {
-      const queries = [
+      const [ordSnap, tktSnap, notSnap, annSnap] = await Promise.all([
         getDocs(query(collection(db, 'orders'), where('userId', '==', firebaseUser.uid), limit(50))),
-        getDocs(query(collection(db, 'domainRecords'), where('userId', '==', firebaseUser.uid), limit(50))),
         getDocs(query(collection(db, 'supportTickets'), where('userId', '==', firebaseUser.uid), limit(40))),
         getDocs(query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid), limit(40))),
         getDocs(query(collection(db, 'announcements'), limit(40))),
-      ];
-      if (firebaseUser.email && firebaseUser.emailVerified) {
-        queries.push(
-          getDocs(
-            query(
-              collection(db, 'domainRecords'),
-              where('ownerEmail', '==', firebaseUser.email.toLowerCase()),
-              limit(30)
-            )
-          )
-        );
-      }
-      const results = await Promise.all(queries);
-      const [ordSnap, domSnap, tktSnap, notSnap, annSnap, domByEmailSnap] = results;
+      ]);
       const ordList = ordSnap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) }))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setOrders(ordList);
-      const domMap = new Map<string, DomainRecord>();
-      domSnap.docs.forEach((d) => domMap.set(d.id, { id: d.id, ...(d.data() as Omit<DomainRecord, 'id'>) }));
-      if (domByEmailSnap) {
-        domByEmailSnap.docs.forEach((d) => domMap.set(d.id, { id: d.id, ...(d.data() as Omit<DomainRecord, 'id'>) }));
-      }
-      setDomains(Array.from(domMap.values()));
       setTickets(
         tktSnap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<SupportTicket, 'id'>) }))
@@ -163,6 +141,50 @@ export const CustomerPortal: React.FC = () => {
     }
   }, [paymentAccounts, selectedBankId]);
 
+  // Detect return from Paystack checkout (?reference= or ?trxref=)
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashQuery = window.location.hash.includes('?') ? window.location.hash.split('?')[1] : '';
+    const hashParams = new URLSearchParams(hashQuery);
+    const ref = searchParams.get('reference') || searchParams.get('trxref') || hashParams.get('reference') || hashParams.get('trxref');
+    if (!ref) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await auth.currentUser?.getIdToken().catch(() => '');
+        const r = await fetch('/api/payments/verify', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ reference: ref }),
+        });
+        const data = await r.json();
+        if (cancelled) return;
+        setPaystackVerifyBanner({
+          tone: data.verified ? 'success' : 'error',
+          message:
+            data.message ||
+            data.error ||
+            `Payment verification checked for reference ${ref}.`,
+        });
+      } catch {
+        if (!cancelled) {
+          setPaystackVerifyBanner({
+            tone: 'error',
+            message: `Could not reach verification server for reference ${ref}. Please contact support with this reference.`,
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser]);
+
   if (!authReady) {
     return <div className="p-16 text-center text-sm text-zinc-500">Loading Customer Portal...</div>;
   }
@@ -173,7 +195,7 @@ export const CustomerPortal: React.FC = () => {
         <ShoppingBag className="w-10 h-10 text-[#4C1D95] mx-auto mb-3" />
         <h1 className="font-display text-2xl font-bold text-zinc-900">Customer Portal</h1>
         <p className="text-sm text-zinc-600 mt-2 mb-6">
-          Sign in or create an account to view orders, official bank payment instructions, domains, invoices, receipts, and downloads.
+          Sign in or create an account to view orders, official bank payment instructions, invoices, receipts, and digital downloads.
         </p>
         <button
           onClick={() => openAuthModal('customer')}
@@ -192,14 +214,7 @@ export const CustomerPortal: React.FC = () => {
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
-    notify(
-      id.startsWith('dns-')
-        ? 'Full DNS setup details copied to clipboard.'
-        : id.startsWith('ns-')
-        ? 'Nameservers copied to clipboard.'
-        : 'Account number copied to clipboard.',
-      'success'
-    );
+    notify('Account number copied to clipboard.', 'success');
     setTimeout(() => setCopiedId(''), 2000);
   };
 
@@ -296,20 +311,42 @@ export const CustomerPortal: React.FC = () => {
     }
   };
 
-  const handleRenewDomain = (d: DomainRecord) => {
-    const ext = extensions.find((e) => e.extension.toLowerCase() === d.extension.toLowerCase());
-    const renewPrice = ext?.renewalPrice || d.price || 15000;
-    addToCart({
-      id: `dom-renew-${d.domainName}-${Date.now()}`,
-      kind: 'domain',
-      title: `Renew ${d.domainName}`,
-      subtitle: `1-year domain renewal (${d.extension})`,
-      price: renewPrice,
-      currency: ext?.currency || 'NGN',
-      meta: { domainName: d.domainName, extension: d.extension, action: 'renew' },
-    });
-    setCartOpen(true);
-    notify(`Added 1-year renewal for ${d.domainName} to cart.`, 'info');
+  const handlePayWithPaystack = async (order: Order) => {
+    setPaystackBusyId(order.id);
+    setPaystackVerifyBanner(null);
+    try {
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      const baseAmount = order.subtotalAmount || order.totalAmount;
+      const r = await fetch('/api/payments/initialize', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          orderId: order.id,
+          reference: order.paymentReference,
+          amountNgn: baseAmount,
+          includeGatewayFee: true,
+          itemsSummary: order.items.map((i) => i.title).join(', '),
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok || !data.ok || !data.authorizationUrl) {
+        const msg =
+          data.message ||
+          data.error ||
+          'Online payment gateway is not configured yet. Please use Official Bank Transfer.';
+        setPaystackVerifyBanner({ tone: 'info', message: msg });
+        notify(msg, 'info');
+        return;
+      }
+      window.location.assign(data.authorizationUrl);
+    } catch {
+      notify('Unable to reach payment gateway right now. Please try Official Bank Transfer.', 'error');
+    } finally {
+      setPaystackBusyId(null);
+    }
   };
 
   const handleDownloadProduct = (item: { id: string; title: string; subtitle?: string; meta?: Record<string, string | number> }) => {
@@ -333,7 +370,6 @@ export const CustomerPortal: React.FC = () => {
 
   const navTabs: Array<{ id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: number }> = [
     { id: 'orders', label: 'Orders & Checkout', icon: ShoppingBag },
-    { id: 'domains', label: 'My Domains', icon: Globe },
     { id: 'downloads', label: 'Downloads', icon: Download },
     { id: 'tickets', label: 'Support Tickets', icon: MessageSquare },
     { id: 'desk', label: 'Email & WhatsApp Desk', icon: Mail },
@@ -364,10 +400,10 @@ export const CustomerPortal: React.FC = () => {
               </button>
             )}
             <button
-              onClick={() => navigate('domains')}
+              onClick={() => navigate('services')}
               className="px-4 py-2 text-xs font-semibold bg-[#4C1D95] text-white rounded-lg cursor-pointer"
             >
-              Order Domain
+              Browse Services
             </button>
             <button
               onClick={logout}
@@ -387,6 +423,33 @@ export const CustomerPortal: React.FC = () => {
                 Receipts become downloadable only after Pluracore Management confirms receipt of funds in our official account.
               </p>
             </div>
+          </div>
+        )}
+
+        {paystackVerifyBanner && (
+          <div
+            className={`mb-6 p-4 rounded-xl border flex items-start gap-3 text-sm ${
+              paystackVerifyBanner.tone === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : paystackVerifyBanner.tone === 'error'
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-[#F5F3FF] border-[#DDD6FE] text-[#2E1065]'
+            }`}
+          >
+            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="font-semibold">{paystackVerifyBanner.message}</p>
+              <p className="text-xs opacity-85 mt-1">
+                Receipts and digital downloads unlock automatically once payment is confirmed by Pluracore Business Solutions.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPaystackVerifyBanner(null)}
+              className="text-xs font-semibold underline cursor-pointer"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -487,15 +550,36 @@ export const CustomerPortal: React.FC = () => {
 
                             <div className="flex flex-wrap items-center gap-2 pt-1">
                               {(order.status === 'awaiting_payment' || order.status === 'rejected') && (
-                                <button
-                                  onClick={() => {
-                                    setPayOrder(order);
-                                    setSubmittedConfirmation('');
-                                  }}
-                                  className="px-4 py-2 bg-[#4C1D95] text-white text-xs font-semibold rounded-lg cursor-pointer"
-                                >
-                                  {order.status === 'rejected' ? 'Resubmit Payment Proof' : 'Pay & Upload Evidence'}
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={paystackBusyId === order.id}
+                                    onClick={() => handlePayWithPaystack(order)}
+                                    className="px-4 py-2 bg-[#C9A24B] hover:bg-[#b58f3d] text-[#18122B] text-xs font-bold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                  >
+                                    <CreditCard className="w-3.5 h-3.5" />
+                                    {paystackBusyId === order.id ? 'Starting Paystack...' : 'Pay Online (Paystack)'}
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setPayOrder(order);
+                                      setSubmittedConfirmation('');
+                                    }}
+                                    className="px-4 py-2 bg-[#4C1D95] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                                  >
+                                    {order.status === 'rejected' ? 'Resubmit Bank Proof' : 'Bank Transfer & Upload Proof'}
+                                  </button>
+                                </>
+                              )}
+                              {order.status === 'funding_required' && (
+                                <span className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                                  Payment received — awaiting registrar funding settlement (zero personal funds policy).
+                                </span>
+                              )}
+                              {order.status === 'refund_pending' && (
+                                <span className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-1.5">
+                                  Registration failed after payment — refund queued for processing.
+                                </span>
                               )}
                               <button
                                 onClick={() => downloadInvoicePdf(order, settings, paymentAccounts)}
@@ -503,7 +587,7 @@ export const CustomerPortal: React.FC = () => {
                               >
                                 <FileText className="w-3.5 h-3.5" /> Download Invoice
                               </button>
-                              {['verified', 'in_progress', 'completed'].includes(order.status) && (
+                              {['verified', 'payment_confirmed', 'registered', 'in_progress', 'completed'].includes(order.status) && (
                                 <button
                                   onClick={() => downloadReceiptPdf(order, settings)}
                                   className="px-3.5 py-2 border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
@@ -514,106 +598,6 @@ export const CustomerPortal: React.FC = () => {
                             </div>
                           </div>
                         ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {tab === 'domains' && (
-                  <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
-                    <div className="px-6 py-4 border-b border-zinc-200">
-                      <h2 className="font-display text-lg font-bold text-zinc-900">Purchased Domains & Renewals</h2>
-                    </div>
-                    {domains.length === 0 ? (
-                      <div className="p-10 text-center text-sm text-zinc-500">
-                        No domain records yet. Search our domain marketplace to register or transfer a domain.
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm">
-                          <thead className="bg-zinc-50 border-b border-zinc-200 text-xs text-zinc-600">
-                            <tr>
-                              <th className="text-left px-6 py-3">Domain</th>
-                              <th className="text-left px-6 py-3">Action</th>
-                              <th className="text-left px-6 py-3">Status</th>
-                              <th className="text-left px-6 py-3">Expires</th>
-                              <th className="text-right px-6 py-3">Renewal</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-zinc-100">
-                            {domains.map((d) => (
-                              <tr key={d.id} className={d.revoked ? 'bg-red-50/40' : ''}>
-                                <td className="px-6 py-3.5">
-                                  <p className="font-semibold text-zinc-900">{d.domainName}</p>
-                                  {d.revoked ? (
-                                    <p className="text-[11px] font-semibold text-red-700 mt-0.5">
-                                      Access revoked by Management
-                                    </p>
-                                  ) : (
-                                    <div className="space-y-1.5 mt-1">
-                                      {d.nameservers && (
-                                        <div className="flex flex-wrap items-center gap-2">
-                                          <p className="text-[11px] font-mono text-zinc-600">NS: {d.nameservers}</p>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleCopy(d.nameservers || '', `ns-${d.id}`)}
-                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold border border-zinc-300 rounded bg-zinc-50 hover:bg-zinc-100 cursor-pointer"
-                                          >
-                                            <Copy className="w-2.5 h-2.5" />
-                                            {copiedId === `ns-${d.id}` ? 'Copied' : 'Copy NS'}
-                                          </button>
-                                        </div>
-                                      )}
-                                      {d.cpanelUrl && (
-                                        <a
-                                          href={safeExternalUrl(d.cpanelUrl)}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-[11px] font-semibold text-[#4C1D95] underline block"
-                                        >
-                                          Open DNS / Control Panel &rarr;
-                                        </a>
-                                      )}
-                                      {d.accessNotes && (
-                                        <div className="p-2.5 rounded-lg bg-[#F5F3FF] border border-[#DDD6FE] space-y-1.5 max-w-md">
-                                          <pre className="text-[11px] text-zinc-700 whitespace-pre-wrap font-mono leading-relaxed">
-                                            {d.accessNotes}
-                                          </pre>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleCopy(d.accessNotes || '', `dns-${d.id}`)}
-                                            className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold bg-[#4C1D95] text-white rounded cursor-pointer"
-                                          >
-                                            <Copy className="w-3 h-3" />
-                                            {copiedId === `dns-${d.id}` ? 'Copied Setup Details' : 'Copy Full DNS Setup Details'}
-                                          </button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="px-6 py-3.5 capitalize text-zinc-600">{d.action}</td>
-                                <td className={`px-6 py-3.5 text-xs ${statusTextStyle(d.status)}`}>
-                                  {d.revoked ? 'Revoked' : formatStatusLabel(d.status)}
-                                </td>
-                                <td className="px-6 py-3.5 text-xs text-zinc-500 tabular-nums">
-                                  {formatDate(d.expiresAt)}
-                                </td>
-                                <td className="px-6 py-3.5 text-right">
-                                  {!d.revoked && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRenewDomain(d)}
-                                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#4C1D95] border border-[#DDD6FE] hover:bg-[#F5F3FF] rounded-lg cursor-pointer whitespace-nowrap"
-                                    >
-                                      <RefreshCw className="w-3 h-3" /> Renew
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
                       </div>
                     )}
                   </div>
@@ -912,6 +896,7 @@ export const CustomerPortal: React.FC = () => {
           </form>
         )}
       </Modal>
+
     </div>
   );
 };

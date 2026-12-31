@@ -21,9 +21,9 @@ const QUICK_TEMPLATES: Array<{ label: string; category: string; text: string }> 
     text: 'Hello Pluracore Business Solutions, I would like to make an enquiry about your services.',
   },
   {
-    label: 'Domain Registration',
-    category: 'Domain Registration',
-    text: 'Hello Pluracore, I want to register/transfer a domain name and need pricing and setup guidance.',
+    label: 'Websites & Software',
+    category: 'Website & Software Development',
+    text: 'Hello Pluracore, I would like to discuss a website design, redesign, or custom software project.',
   },
   {
     label: 'Digital Academy',
